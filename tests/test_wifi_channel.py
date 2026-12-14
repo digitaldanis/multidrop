@@ -1,5 +1,6 @@
 """Channel pinning for AirDrop sessions, with a fake nmcli (no Wi-Fi touched)."""
 
+import os
 import pytest
 
 from multidrop import wifi_channel as wc
@@ -95,3 +96,33 @@ async def test_no_change_when_already_on_channel_6():
     run = FakeRun(scan)
     assert await wc.WifiPin(run).prepare(10) is None
     assert len(run.calls) == 1
+
+@pytest.mark.parametrize("command, expected_locale", [
+    ("nmcli", "C"),
+    ("systemctl", "es_MX.UTF-8"),
+    ("systemd-run", "es_MX.UTF-8"),
+])
+async def test_run_locale(monkeypatch, command, expected_locale):
+    monkeypatch.setenv("LC_ALL", "es_MX.UTF-8")
+    monkeypatch.setenv("MULTIDROP_TEST_ENV", "preserved")
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", None
+
+    async def fake_exec(*argv, **kwargs):
+        env = kwargs.get("env")
+        if env is None:
+            env = os.environ
+
+        assert env["LC_ALL"] == expected_locale
+        assert env["MULTIDROP_TEST_ENV"] == "preserved"
+        return FakeProcess()
+
+    monkeypatch.setattr(wc.asyncio, "create_subprocess_exec", fake_exec)
+
+    await wc._run([command, "--version"])
+
+    assert os.environ["LC_ALL"] == "es_MX.UTF-8"
