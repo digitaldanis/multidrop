@@ -127,7 +127,12 @@ class WifiPin:
             return None
         scan = await self._nmcli("-t", "-f", "ACTIVE,SSID,BSSID,FREQ,SIGNAL",
                                  "dev", "wifi", "list", "--rescan", "auto")
-        current, target = choose(parse_scan(scan))
+        aps = parse_scan(scan)
+        if not any(a.active for a in aps):
+            # Ethernet only, or not connected: AWDL picks its own channel.
+            log.info("no active Wi-Fi connection: channel left as it is")
+            return None
+        current, target = choose(aps)
         if target is None:
             return None
         active = await self._nmcli("-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active")

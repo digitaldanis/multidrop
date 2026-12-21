@@ -1,6 +1,7 @@
 """Channel pinning for AirDrop sessions, with a fake nmcli (no Wi-Fi touched)."""
 
 import os
+
 import pytest
 
 from multidrop import wifi_channel as wc
@@ -96,6 +97,14 @@ async def test_no_change_when_already_on_channel_6():
     run = FakeRun(scan)
     assert await wc.WifiPin(run).prepare(10) is None
     assert len(run.calls) == 1
+
+
+async def test_no_change_without_active_wifi():
+    """Ethernet only or not connected: AirDrop starts, the Wi-Fi is left alone."""
+    run = FakeRun(SCAN.replace("yes:", "no:"))
+    assert await wc.WifiPin(run).prepare(10) is None
+    assert len(run.calls) == 1
+
 
 @pytest.mark.parametrize("command, expected_locale", [
     ("nmcli", "C"),
