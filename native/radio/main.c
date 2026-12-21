@@ -35,6 +35,8 @@ static const char usage[] =
     "  --air <port>:<port>[@<IPv4>]  loopback: connect two of them over UDP\n"
     "multidrop-radio memory          can this program get the memory a card needs?\n";
 
+#define NOT_ALLOWED 3 /* exit code; the service then tries another channel */
+
 static volatile int stop_requested;
 
 #ifdef _WIN32
@@ -182,7 +184,7 @@ int main(int argc, char **argv) {
     if (!radio || !setup.channel || (radio->pages && (!patch || !ram))) goto usage;
     if (!radio->may_send(setup.channel)) {
         log_line("sending is not allowed on channel %u", setup.channel);
-        return 2;
+        return NOT_ALLOWED;
     }
     catch_stop();
 
@@ -212,10 +214,15 @@ int main(int argc, char **argv) {
         setup.hal = machine_hal(machine);
     }
     log_line("starting the radio: %s, channel %u, country %s", radio->name, setup.channel, setup.country);
-    if (radio->start(&setup) == RADIO_OK) {
+    if (radio->start(&setup) != RADIO_OK) {
+        log_line("%s", radio->error());
+    } else if (!radio->may_send(radio->channel())) {
+        log_line("the rules of %s do not allow sending on channel %u", setup.country, setup.channel);
+        code = NOT_ALLOWED;
+    } else {
         log_line("the radio is up, waiting for the client");
         code = serve(link, radio, setup.mac, &options, &stop_requested);
-    } else log_line("%s", radio->error());
+    }
     radio->stop();
 out:
     machine_close(machine);

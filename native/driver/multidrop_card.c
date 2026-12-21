@@ -109,18 +109,6 @@ NTSTATUS CardEvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw,
   return STATUS_SUCCESS;
 }
 
-NTSTATUS CardEvtReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Translated) {
-  UNREFERENCED_PARAMETER(Translated);
-  DEVICE_CONTEXT *ctx = GetCtx(Device);
-  if (ctx->bar) {
-    WdfDeviceUnmapIoSpace(Device, ctx->bar, ctx->bar_len);
-    ctx->bar = NULL;
-    ctx->bar_len = 0;
-  }
-  ctx->close_op_count = 0;
-  return STATUS_SUCCESS;
-}
-
 static BOOLEAN op_is_valid(const CARD_OP *op, SIZE_T bar_len) {
   if (op->kind == CARD_DELAY) return op->value <= CARD_MAX_DELAY_MS;
   if (op->width != 1 && op->width != 2 && op->width != 4) return FALSE;
@@ -162,6 +150,29 @@ static void run_op(WDFDEVICE dev, PUCHAR reg, CARD_OP *op) {
     write_reg(dev, reg, op->width, read_reg(dev, reg, op->width) & ~op->value);
     break;
   }
+}
+
+/* The list a client left with us: stops the card's DMA. */
+static void run_close_ops(WDFDEVICE dev, DEVICE_CONTEXT *ctx) {
+  for (size_t i = 0; ctx->bar && i < ctx->close_op_count; i++) {
+    CARD_OP *op = &ctx->close_ops[i];
+    run_op(dev, (PUCHAR)ctx->bar + (op->kind == CARD_DELAY ? 0 : op->offset),
+           op);
+  }
+  ctx->close_op_count = 0;
+}
+
+/* Windows takes the card away, perhaps while a client still has it open. */
+NTSTATUS CardEvtReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Translated) {
+  UNREFERENCED_PARAMETER(Translated);
+  DEVICE_CONTEXT *ctx = GetCtx(Device);
+  run_close_ops(Device, ctx);
+  if (ctx->bar) {
+    WdfDeviceUnmapIoSpace(Device, ctx->bar, ctx->bar_len);
+    ctx->bar = NULL;
+    ctx->bar_len = 0;
+  }
+  return STATUS_SUCCESS;
 }
 
 static NTSTATUS run_batch(WDFDEVICE dev, const DEVICE_CONTEXT *ctx,
@@ -260,8 +271,12 @@ VOID CardEvtIoDeviceControl(WDFQUEUE Queue, WDFREQUEST Request, size_t OutLen,
  * has no WdfDeviceInitSetExclusive, hence the manual count. */
 VOID CardEvtFileCreate(WDFDEVICE Device, WDFREQUEST Request,
                      WDFFILEOBJECT FileObject) {
-  UNREFERENCED_PARAMETER(FileObject);
   DEVICE_CONTEXT *ctx = GetCtx(Device);
+  PUNICODE_STRING name = WdfFileObjectGetFileName(FileObject);
+  if (name && name->Length) { /* there are no files below the card */
+    WdfRequestComplete(Request, STATUS_OBJECT_NAME_NOT_FOUND);
+    return;
+  }
   if (ctx->client_open) {
     WdfRequestComplete(Request, STATUS_SHARING_VIOLATION);
     return;
@@ -273,13 +288,6 @@ VOID CardEvtFileCreate(WDFDEVICE Device, WDFREQUEST Request,
 VOID CardEvtFileCleanup(WDFFILEOBJECT FileObject) {
   WDFDEVICE dev = WdfFileObjectGetDevice(FileObject);
   DEVICE_CONTEXT *ctx = GetCtx(dev);
-  if (ctx->bar)
-    for (size_t i = 0; i < ctx->close_op_count; i++)
-      run_op(dev,
-             (PUCHAR)ctx->bar + (ctx->close_ops[i].kind == CARD_DELAY
-                                     ? 0
-                                     : ctx->close_ops[i].offset),
-             &ctx->close_ops[i]);
-  ctx->close_op_count = 0;
+  run_close_ops(dev, ctx);
   ctx->client_open = FALSE;
 }

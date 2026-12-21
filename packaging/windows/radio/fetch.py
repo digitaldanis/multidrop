@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch what the AirDrop radio for Windows needs from others, by checksum.
 
-    python packaging/windows/radio/fetch.py build/download
+    python packaging/windows/radio/fetch.py build/download [firmware]
 
     firmware/    MediaTek's firmware for its Wi-Fi chips, unmodified, with its
                  licence (it may be passed on with that text)
@@ -66,13 +66,15 @@ def get(urls: list[str], checksum: str) -> bytes:
     raise SystemExit(f"not fetched: {problem}")
 
 
-def main(out: Path) -> None:
+def main(out: Path, only_firmware: bool = False) -> None:
     folder = out / "firmware"
     folder.mkdir(parents=True, exist_ok=True)
     for ref, path, checksum in FIRMWARE:
         data = get([u.format(ref=ref, path=path) for u in LINUX_FIRMWARE], checksum)
         (folder / Path(path).name).write_bytes(data)
         print("firmware", Path(path).name, len(data))
+    if only_firmware:           # for the tests of the chip code
+        return
 
     folder = out / "wintun"
     folder.mkdir(exist_ok=True)
@@ -88,6 +90,6 @@ def main(out: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["firmware"]):
         raise SystemExit(__doc__)
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), only_firmware=len(sys.argv) == 3)

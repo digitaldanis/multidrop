@@ -14,6 +14,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from multidrop.core import TransferError
@@ -34,6 +35,7 @@ class OwnRadio(Radio):
 
     def __init__(self):
         self._connection = None
+        self._asking = threading.Lock()         # one question at a time
         self._starting: asyncio.Future | None = None
 
     def in_charge(self) -> bool:
@@ -70,7 +72,10 @@ class OwnRadio(Radio):
 
     def _ask(self, message: dict) -> dict:
         try:
-            return self._connection.ask(message)
+            with self._asking:
+                if self._connection is None:
+                    raise OSError("it is off")
+                return self._connection.ask(message)
         except (OSError, ValueError) as e:
             raise TransferError(f"MultiDrop's AirDrop radio stopped answering: {e}") from e
 

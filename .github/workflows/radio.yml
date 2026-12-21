@@ -21,7 +21,9 @@ jobs:
       - name: Build and test (address and undefined behaviour sanitizers)
         run: |
           export CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
-          cmake -S native -B build/native-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          python packaging/windows/radio/fetch.py build/download firmware
+          cmake -S native -B build/native-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DMULTIDROP_FIRMWARE="$PWD/build/download/firmware"
           ninja -C build/native-debug
           ctest --test-dir build/native-debug --output-on-failure
       - name: A whole AirDrop transfer between two computers (network namespaces)

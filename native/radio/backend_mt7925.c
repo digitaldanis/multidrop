@@ -15,6 +15,7 @@
 
 #define LOST_AFTER_US 2000000u      /* a frame the chip never reported */
 #define DRAIN_US 100000u            /* before a channel switch */
+#define MASK_EVERY_US 250000u
 
 static struct chip {
     struct mt_hal *hal;
@@ -22,6 +23,7 @@ static struct chip {
     mt_mcu_runtime runtime;
     mt_chip control;
     mt_radio_session session;
+    uint64_t masked;
     uint8_t scratch[MT_CLC_SCRATCH > MT_DATA_RX_CAPACITY ? MT_CLC_SCRATCH : MT_DATA_RX_CAPACITY];
     struct {
         uint64_t since;
@@ -82,11 +84,36 @@ static size_t stop_list(struct stop_op *out, size_t max) {
         {STOP_CLEAR, 0xf0140u, 1},          /* reset of the whole Wi-Fi part */
         {STOP_WAIT_MS, 0, 50},
         {STOP_SET, 0xf0140u, 1},
+        {STOP_WRITE, 0x10188u, 0xff},       /* as the maker's driver expects it */
     };
     size_t n = sizeof(list) / sizeof(list[0]);
     if (n > max) return 0;
     memcpy(out, list, sizeof(list));
     return n;
+}
+
+/* Nobody answers the card's interrupts, and one that is on would keep
+ * interrupting. The firmware may turn them on again. */
+static void mask_interrupts(void) {
+    static const uint32_t masks[] = {0xd4204u, 0x10188u};
+    struct mt_hal *hal = chip->hal;
+    uint64_t now = hal->now_us(hal->ctx);
+    if (chip->masked && now - chip->masked < MASK_EVERY_US) return;
+    chip->masked = now;
+    for (int i = 0; i < 2; i++) {
+        uint32_t v = hal->rr(hal->ctx, masks[i]);
+        if (v && v != 0xffffffffu) hal->wr(hal->ctx, masks[i], 0);
+    }
+}
+
+/* The firmware brings the rules of most countries, not of all, and the same
+ * ones for every type of card it has tables for. */
+static int knows_country(const struct radio_setup *setup) {
+    for (uint32_t type = 0; type < 4; type++)
+        if (mt_regd_request(setup->ram, (uint32_t)setup->ram_len, type, (const uint8_t *)setup->country,
+                            chip->scratch, sizeof(chip->scratch)) > 0)
+            return 1;
+    return 0;
 }
 
 static void put32(uint8_t *p, uint32_t v) {
@@ -120,6 +147,10 @@ static int start(const struct radio_setup *setup) {
 
     memset(&config, 0, sizeof(config));
     memcpy(config.alpha2, setup->country, 2);
+    if (!knows_country(setup)) {
+        log_line("the firmware has no rules for %s, using the world-wide ones", setup->country);
+        memcpy(config.alpha2, "00", 2);
+    }
     config.environment = 1; /* indoor: the stricter reading */
     config.primary = config.center = setup->channel;
     config.width = 20;
@@ -162,6 +193,7 @@ static uint8_t old_rate(uint8_t mode, uint8_t code) {
 static int receive(struct radio_frame *out) {
     mt_rx_frame f;
     uint32_t taken;
+    mask_interrupts();
     for (;;) {
         int error = mt_radio_receive_frame(&chip->session, chip->scratch, sizeof(chip->scratch), &f, &taken);
         if (error == MT_PENDING && taken) continue;
@@ -203,7 +235,11 @@ static int transmit(const uint8_t *frame, uint32_t len, uint8_t rate_500k, uint3
     uint32_t token = 0;
     int unicast = !(frame[4] & 1u);
     int error = mt_radio_transmit(&chip->session, frame, len, rate_index(rate_500k ? rate_500k : 24), !unicast, &token);
-    if (error == MT_FULL) return RADIO_BUSY;
+    if (error == MT_FULL) {
+        for (uint32_t i = 0; i < MT_DATA_TX_TOKENS; i++)
+            if (chip->sent[i].waiting) return RADIO_BUSY;
+        return failed("the card no longer reports what it sent", error);
+    }
     if (error == MT_INVALID && chip->session.ready) {
         failed("frame refused", error);
         return RADIO_REFUSED;
@@ -262,9 +298,12 @@ static int set_channel(uint8_t channel) {
 
 static uint8_t current_channel(void) { return chip ? (uint8_t)chip->session.channel.primary : 0; }
 
-/* The firmware knows each country's rules and mt_radio_transmit() asks them;
- * channels that need radar detection are out in any case. */
+/* The firmware knows each country's rules, but tells only once it runs.
+ * Channels that need radar detection are out in any case. */
 static int may_send(uint8_t channel) {
+    if (chip && chip->session.ready && channel == chip->session.channel.primary &&
+        !mt_channel_permits_tx(&chip->session.channel))
+        return 0;
     return (channel >= 1 && channel <= 13) || (channel >= 36 && channel <= 48 && channel % 4 == 0) ||
            (channel >= 149 && channel <= 165 && channel % 4 == 1);
 }

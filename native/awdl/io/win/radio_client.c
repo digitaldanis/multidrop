@@ -15,7 +15,6 @@
 
 #define QUEUE_FRAMES 1024u
 #define HEARTBEAT_MS 1000u
-#define HELLO_WAIT_MS 5000u
 
 struct radio_client {
 	HANDLE pipe;
@@ -216,7 +215,8 @@ static void free_client(struct radio_client *c) {
 	free(c);
 }
 
-static int read_hello(struct radio_client *c) {
+/* The radio says HELLO when the card is up, which takes it some seconds. */
+static int read_hello(struct radio_client *c, ULONGLONG until) {
 	uint8_t buf[RL_HEADER_SIZE + RL_HELLO_SIZE + 64];
 	OVERLAPPED ov;
 	DWORD n = 0;
@@ -227,8 +227,10 @@ static int read_hello(struct radio_client *c) {
 	if (!ReadFile(c->pipe, buf, sizeof(buf), &n, &ov)) {
 		if (GetLastError() != ERROR_IO_PENDING)
 			return -1;
-		if (WaitForSingleObject(c->write_done, HELLO_WAIT_MS) != WAIT_OBJECT_0) {
+		ULONGLONG now = GetTickCount64();
+		if (WaitForSingleObject(c->write_done, now < until ? (DWORD) (until - now) : 0) != WAIT_OBJECT_0) {
 			CancelIoEx(c->pipe, &ov);
+			GetOverlappedResult(c->pipe, &ov, &n, TRUE); /* it writes to our stack until then */
 			return -1;
 		}
 		if (!GetOverlappedResult(c->pipe, &ov, &n, FALSE))
@@ -271,7 +273,7 @@ struct radio_client *radio_client_open(const char *pipe, void (*on_disconnect)(v
 		}
 		Sleep(250);
 	}
-	if (!SetNamedPipeHandleState(c->pipe, &mode, NULL, NULL) || read_hello(c) != 0) {
+	if (!SetNamedPipeHandleState(c->pipe, &mode, NULL, NULL) || read_hello(c, until) != 0) {
 		log_error("the radio server sent no valid HELLO");
 		free_client(c);
 		return NULL;

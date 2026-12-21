@@ -12,7 +12,6 @@ harm. MultiDrop may start it (setup.ps1 gives signed-in users that right).
 from __future__ import annotations
 
 import ctypes
-import os
 import sys
 import threading
 import time
@@ -164,7 +163,7 @@ def run_as_service(work: Callable[[threading.Event, Callable[[int], None]], None
 def _windows(echo: bool = False):
     from .system import Windows
     folder = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path.cwd()
-    return Windows(folder, Path(os.environ["ProgramData"]) / "MultiDrop Radio", echo)
+    return Windows(folder, folder / "data", echo)
 
 
 def _serve() -> int:
@@ -179,7 +178,7 @@ def _serve() -> int:
             tell(_RUNNING)
             while not stop.wait(5) and not server.idle():
                 pass
-            session.stop()
+            session.close()
         except Exception as e:
             system.log(f"the service failed: {type(e).__name__}: {e}")
             raise

@@ -34,7 +34,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[3] / "src"
 WINDOWS = sys.platform == "win32"
-WSL = ("wsl.exe", "-d", os.environ.get("MULTIDROP_WSL", "Ubuntu-24.04"), "-u", "root", "--")
+WSL = ("wsl.exe", "-d", os.environ.get("MULTIDROP_WSL", "Ubuntu-24.04"), "-u", "root", "--exec")
 FILES = {"photo.jpg": 3_000_000, "Grüße.txt": 30, "empty": 0}
 LEAST_FRAMES = 1500             # that many it takes at least for the photo
 

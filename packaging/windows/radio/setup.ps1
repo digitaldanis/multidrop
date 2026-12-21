@@ -20,7 +20,7 @@ $ErrorActionPreference = "Stop"
 $env:PSModulePath = Join-Path $PSHOME "Modules"
 $Service = "MultiDropRadio"
 $Subject = "CN=MultiDrop AirDrop radio (made on this computer)"
-$Data = Join-Path $env:ProgramData "MultiDrop Radio"
+$Data = Join-Path $PSScriptRoot "data"
 $Exe = Join-Path $PSScriptRoot "MultiDropRadio.exe"
 $Log = Join-Path $env:TEMP "multidrop-radio-setup.log"
 
@@ -52,6 +52,10 @@ function Stop-Radio {
 }
 
 function Remove-Certificates {
+    # A key is only there if setup was interrupted.
+    Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq $Subject | ForEach-Object {
+        Remove-Item "Cert:\LocalMachine\My\$($_.Thumbprint)" -DeleteKey
+    }
     foreach ($store in "Root", "TrustedPublisher") {
         Get-ChildItem "Cert:\LocalMachine\$store" | Where-Object Subject -eq $Subject | ForEach-Object {
             Remove-Item $_.PSPath
@@ -62,17 +66,10 @@ function Remove-Certificates {
 
 function New-DataFolder {
     # The saved Wi-Fi networks are kept here while AirDrop is on, and what lies
-    # here is run or installed as SYSTEM: administrators only, from the start.
+    # here is run or installed as SYSTEM: administrators only. Not in ProgramData,
+    # where anybody could have put a folder of this name before.
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetSecurityDescriptorSddlForm("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
-    if (Test-Path $Data) {
-        # Anybody may create folders in ProgramData. One of a user is not ours.
-        $owner = (Get-Acl $Data).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-        if ($owner -notin "S-1-5-32-544", "S-1-5-18") {
-            Say "$Data belonged to $owner; starting afresh"
-            Remove-Item $Data -Recurse -Force
-        }
-    }
     if (-not (Test-Path $Data)) { [void][IO.Directory]::CreateDirectory($Data, $acl) }
     [IO.Directory]::SetAccessControl($Data, $acl)
 }
@@ -81,7 +78,7 @@ function Set-DriverSignature {
     Remove-Certificates
     $driver = Join-Path $PSScriptRoot "driver"
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $Subject `
-        -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
+        -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable `
         -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(10)
     try {
         $public = Join-Path $driver "multidrop_card.cer"
@@ -94,21 +91,19 @@ function Set-DriverSignature {
             if ($r.Status -ne "Valid") { throw "$file could not be signed: $($r.StatusMessage)" }
         }
     } finally {
-        Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
+        Remove-Item "Cert:\LocalMachine\My\$($cert.Thumbprint)" -DeleteKey
     }
     Say "driver signed with $($cert.Thumbprint); the private key is deleted"
 }
 
 function Register-Radio {
-    $path = "`"$Exe`""
-    if (Get-Service $Service -ErrorAction SilentlyContinue) {
-        Run "sc.exe" "config", $Service, "binPath=", $path, "start=", "delayed-auto"
-    } else {
-        New-Service $Service -BinaryPathName $path -DisplayName "MultiDrop AirDrop radio" -StartupType Automatic `
+    if (-not (Get-Service $Service -ErrorAction SilentlyContinue)) {
+        New-Service $Service -BinaryPathName "`"$Exe`"" -DisplayName "MultiDrop AirDrop radio" -StartupType Automatic `
             -Description "Lends the Wi-Fi card to MultiDrop while AirDrop is on and gives it back afterwards. Runs only when needed." | Out-Null
-        Run "sc.exe" "config", $Service, "start=", "delayed-auto"
     }
+    Run "sc.exe" "config", $Service, "start=", "delayed-auto"
     Run "sc.exe" "failure", $Service, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/60000"
+    Run "sc.exe" "failureflag", $Service, "1"        # also when it ends with an error code
     # Windows' own rights for a service, plus: signed-in users may start it.
     Run "sc.exe" "sdset", $Service, ("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)" +
         "(A;;CCLCSWLOCRRCRP;;;IU)(A;;CCLCSWLOCRRC;;;SU)")

@@ -16,8 +16,6 @@
 #include "log.h"
 #include "radio_link.h"
 
-#define HELLO_WAIT_MS 5000
-
 struct radio_client {
 	int fd;
 	int gone;
@@ -107,11 +105,12 @@ static int next_frame(struct radio_client *c) {
 	return 0;
 }
 
-static int read_hello(struct radio_client *c) {
+/* The radio says HELLO when the card is up, which takes it some seconds. */
+static int read_hello(struct radio_client *c, unsigned timeout_ms) {
 	uint8_t message[RL_HEADER_SIZE + RL_HELLO_SIZE + 64];
 	struct pollfd p = {c->fd, POLLIN, 0};
 	struct rl_header h;
-	ssize_t n = poll(&p, 1, HELLO_WAIT_MS) == 1 ? recv(c->fd, message, sizeof(message), 0) : -1;
+	ssize_t n = poll(&p, 1, (int) timeout_ms) == 1 ? recv(c->fd, message, sizeof(message), 0) : -1;
 	return n > 0 && rl_get_header(message, (size_t) n, &h) == 0 && h.type == RL_HELLO ?
 		rl_get_hello(message + RL_HEADER_SIZE, h.length, &c->hello) : -1;
 }
@@ -134,7 +133,7 @@ struct radio_client *radio_client_open(const char *path, void (*on_disconnect)(v
 		timeout_ms -= 250;
 		nanosleep(&(struct timespec) {0, 250000000}, NULL);
 	}
-	if (c->fd < 0 || read_hello(c) != 0 || c->hello.version != RL_VERSION) {
+	if (c->fd < 0 || read_hello(c, timeout_ms) != 0 || c->hello.version != RL_VERSION) {
 		log_error("the radio sent no valid HELLO");
 		radio_client_close(c);
 		return NULL;

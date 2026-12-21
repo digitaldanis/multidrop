@@ -42,7 +42,9 @@ class PC:
         self.taken = self.watchdog = False
         self.networks = ["home", "work"]        # of the adapter Windows shows now
         self.saved, self.online = None, True
-        self.children, self.adapter = {}, True
+        self.owed = False
+        self.not_allowed = ()           # channels the radio refuses
+        self.children, self.adapter, self.has_adapter = {}, True, True
         self.returns = True             # the maker's driver comes back by itself
         self.has_backup = True
         self.time, self.hook = 0.0, None
@@ -106,11 +108,18 @@ class PC:
 
     def save_wifi(self, card):
         self.did("save")
-        self.saved = list(self.networks)
+        old = self.saved if self.owed else []
+        self.saved = self.networks + [n for n in old if n not in self.networks]
 
     def restore_wifi(self, card):
         self.did("restore wifi")
         self.networks = list(self.saved)
+
+    def owes_wifi(self):
+        return self.owed
+
+    def set_owes_wifi(self, owes):
+        self.owed = owes
 
     def was_connected(self):
         return bool(self.saved)
@@ -142,6 +151,12 @@ class PC:
     def start_radio(self, card, channel, country, seconds):
         self.did("radio")
         self.children["radio"] = Child(self, "radio")
+        self.calls.append(f"channel {channel}")
+        if channel in self.not_allowed:
+            self.children["radio"].code = 3
+            self.adapter = False
+        else:
+            self.adapter = self.has_adapter
         return self.children["radio"]
 
     def start_awdl(self, channel):
@@ -156,7 +171,7 @@ class PC:
     def assert_as_before(self):
         assert self.current == VENDOR and not self.packages
         assert self.networks == ["home", "work"] and self.online
-        assert not self.taken and not self.watchdog
+        assert not self.taken and not self.watchdog and not self.owed
         assert all(c.code is not None for c in self.children.values())
 
 
@@ -224,7 +239,7 @@ def test_wifi_is_back_when_a_program_dies(pc, name):
 
 
 def test_adapter_never_appears(pc):
-    pc.adapter = False
+    pc.has_adapter = False
     session = Session(pc)
     with pytest.raises(Refused, match="did not come up"):
         session.start(600, "DE")
@@ -277,6 +292,63 @@ def test_card_counts_as_back_even_if_a_comfort_fails(pc, step):
     pc.fail = {step}
     session.stop()
     assert pc.current == VENDOR and not pc.taken and not session.error
+    assert pc.owed == (step == "restore wifi")
+
+
+@pytest.mark.parametrize("again", ["session", "service"])
+def test_networks_that_did_not_come_back_are_not_forgotten(pc, again):
+    session = Session(pc)
+    session.start(600, "DE")
+    pc.fail = {"restore wifi"}
+    session.stop()
+    assert pc.networks == []                    # the new adapter knows none
+    pc.fail = set()
+    pc.networks = ["cafe"]                      # one the user added meanwhile
+    if again == "service":
+        Session(pc).recover()
+        assert pc.networks == ["home", "work"] and not pc.owed
+    else:
+        session.start(600, "DE")
+        session.stop()
+        assert pc.networks == ["cafe", "home", "work"] and not pc.owed
+
+
+def test_the_next_start_first_gives_a_card_back_that_stayed_away(pc):
+    pc.returns = pc.has_backup = False
+    session = Session(pc)
+    session.start(600, "DE")
+    session.stop()
+    with pytest.raises(Refused, match="could not be turned back on"):
+        session.start(600, "DE")
+    assert pc.taken and pc.watchdog and pc.saved == ["home", "work"]
+    pc.returns = pc.has_backup = True
+    session.start(600, "DE")
+    session.stop()
+    pc.assert_as_before()
+
+
+def test_another_channel_where_the_first_one_is_not_allowed(pc):
+    pc.not_allowed = (44,)
+    session = Session(pc)
+    session.start(600, "DE")
+    assert session.status() == {"state": "on", "error": "", "channel": 6}
+    assert [c for c in pc.calls if c.startswith("channel")] == ["channel 44", "channel 6"]
+    session.stop()
+    pc.assert_as_before()
+    pc.not_allowed = (44, 6)
+    with pytest.raises(Refused, match="radio stopped by itself"):
+        session.start(600, "DE")
+    pc.assert_as_before()
+
+
+def test_nothing_starts_once_the_service_ends(pc):
+    session = Session(pc)
+    session.start(600, "DE")
+    session.close()
+    pc.assert_as_before()
+    with pytest.raises(Refused, match="about to end"):
+        session.start(600, "DE")
+    pc.assert_as_before()
 
 
 def test_after_a_crash_the_next_start_gives_the_card_back(pc):

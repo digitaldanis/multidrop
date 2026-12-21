@@ -27,6 +27,7 @@ PROGRAMS = ("multidrop-radio.exe", "multidrop-awdl.exe", "wintun.dll")
 TASK = "MultiDrop Wi-Fi watchdog"
 ADAPTER = "awdl0"
 MAX_LOG = 1 << 20
+LOCK_TIMEOUT = 180
 REBOOT_WANTED = 3010            # pnputil
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -165,20 +166,27 @@ class Windows:
 
     @contextlib.contextmanager
     def card_lock(self):
-        """The service and the watchdog are two processes."""
-        kernel32 = _kernel32()
-        mutex = kernel32.CreateMutexW(None, False, "Global\\MultiDropRadioCard")
-        if not mutex:
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            if kernel32.WaitForSingleObject(mutex, 180_000) not in (0, 0x80):     # 0x80: its owner died
-                raise TimeoutError("another process is still busy with the Wi-Fi card")
+        """The service and the watchdog are two processes. A file in our folder,
+        because anybody could hold on to a mutex with a name. Windows unlocks
+        it when the process dies."""
+        import msvcrt
+        with (self.data / "lock").open("ab") as f:
+            end = self.now() + LOCK_TIMEOUT
+            while True:
+                f.seek(0)
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if self.now() > end:
+                        raise TimeoutError("another process is still busy with the "
+                                           "Wi-Fi card") from None
+                self.sleep(0.5)
             try:
                 yield
             finally:
-                kernel32.ReleaseMutex(mutex)
-        finally:
-            kernel32.CloseHandle(mutex)
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
     # -- Windows' own Wi-Fi -----------------------------------------------------
 
@@ -186,8 +194,26 @@ class Windows:
     def _networks(self) -> Path:
         return self.data / "networks.json"
 
+    @property
+    def _owed(self) -> Path:
+        return self.data / "networks-owed"
+
+    def owes_wifi(self) -> bool:
+        """Is something in networks.json that Windows did not get back yet?"""
+        return self._owed.exists()
+
+    def set_owes_wifi(self, owes: bool) -> None:
+        if owes:
+            _write(self._owed, "")
+        else:
+            self._owed.unlink(missing_ok=True)
+
     def save_wifi(self, card: Card) -> None:
         guid = cards.adapter_guid(card)
+        if fixed := fixed_addresses(guid):
+            raise Refused(f"The Wi-Fi of this PC has a fixed address or DNS server ({fixed}). Windows "
+                          "would forget it, so MultiDrop leaves the Wi-Fi card alone. AirDrop works "
+                          "with automatic settings (DHCP).")
         saved, was, skipped = [], "", 0
         try:
             with wlan.wlan() as w:
@@ -204,6 +230,13 @@ class Windows:
             raise Refused("The Wi-Fi network this PC is on is managed by your organisation or saved "
                           "for one user only. Windows would not reconnect to it afterwards, so "
                           "MultiDrop leaves the Wi-Fi card alone.")
+        if any(n["name"] == was and "<useOneX>true" in n["xml"] for n in saved):
+            raise Refused("The Wi-Fi network this PC is on asks for a user name (802.1X). Windows would "
+                          "forget it, so MultiDrop leaves the Wi-Fi card alone.")
+        if self.owes_wifi():            # the last time not all of them came back
+            old, names = self._saved(), {n["name"] for n in saved}
+            saved += [n for n in old["networks"] if n["name"] not in names]
+            was = was or old["connected"]
         _write(self._networks, json.dumps({"connected": was, "networks": saved}))
         self.log(f"{len(saved)} saved networks noted, {skipped} skipped, "
                  f"{'connected' if was else 'not connected'}")
@@ -217,7 +250,7 @@ class Windows:
     def restore_wifi(self, card: Card) -> None:
         saved = self._saved()["networks"]
         with wlan.wlan() as w:
-            for _ in range(80):
+            for _ in range(160):
                 guid = cards.adapter_guid(card)
                 if guid and w.state(guid) is not None:
                     break
@@ -227,13 +260,15 @@ class Windows:
             known = {name for name, _ in w.networks(guid)}
             missing = [n for n in saved if n["name"] not in known]
             failed = 0
-            for network in missing:
+            for network in reversed(missing):       # Windows puts each one first
                 try:
                     w.add(guid, network["xml"])
                 except OSError as e:
                     failed += 1
                     self.log(f"a saved network could not be added again: {e}")
         self.log(f"saved networks: {len(saved)}, added again: {len(missing) - failed}")
+        if failed:
+            raise OSError(f"{failed} are still missing; MultiDrop tries again the next time")
 
     def was_connected(self) -> bool:
         return bool(self._saved()["connected"])
@@ -316,14 +351,15 @@ def service_command(*args: str) -> tuple[str, str]:
 
 
 def task_xml(when: datetime.datetime, program: str, arguments: str) -> str:
-    """Once at `when` as SYSTEM, later if the computer is asleep or off then."""
+    """At `when` as SYSTEM, later if the computer is asleep or off then, and
+    again every five minutes until it worked: then we delete the task."""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Description>Turns Wi-Fi back on if MultiDrop's AirDrop did not end properly.</Description>
   </RegistrationInfo>
   <Triggers>
-    <TimeTrigger><StartBoundary>{when:%Y-%m-%dT%H:%M:%S}</StartBoundary></TimeTrigger>
+    <TimeTrigger><Repetition><Interval>PT5M</Interval></Repetition><StartBoundary>{when:%Y-%m-%dT%H:%M:%S}</StartBoundary></TimeTrigger>
   </Triggers>
   <Principals>
     <Principal id="system"><UserId>S-1-5-18</UserId></Principal>
@@ -339,6 +375,29 @@ def task_xml(when: datetime.datetime, program: str, arguments: str) -> str:
   </Actions>
 </Task>
 """
+
+
+def fixed_addresses(guid: str) -> str:
+    """What somebody set by hand for this adapter: it belongs to the adapter's
+    GUID, and the card gets a new one."""
+    import winreg
+    for protocol in ("Tcpip", "Tcpip6"):
+        try:
+            key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Services"
+                                 rf"\{protocol}\Parameters\Interfaces\{guid}")
+        except OSError:
+            continue
+        with key:
+            def value(name, key=key):
+                try:
+                    return winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    return None
+            if protocol == "Tcpip" and value("EnableDHCP") == 0:
+                return ", ".join(a for a in value("IPAddress") or [] if a) or "no DHCP"
+            if servers := value("NameServer") or value("ProfileNameServer"):
+                return str(servers)
+    return ""
 
 
 class _IfRow(ctypes.Structure):         # MIB_IF_ROW2, as far as we need it
@@ -371,16 +430,10 @@ def _write(path: Path, text: str) -> None:
 
 def _kernel32():
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateMutexW.restype = wintypes.HANDLE
     kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-    for name in ("WaitForSingleObject", "ReleaseMutex", "CloseHandle", "AssignProcessToJobObject",
-                 "SetInformationJobObject"):
-        getattr(kernel32, name).argtypes = {
-            "WaitForSingleObject": [wintypes.HANDLE, wintypes.DWORD],
-            "AssignProcessToJobObject": [wintypes.HANDLE, wintypes.HANDLE],
-            "SetInformationJobObject": [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
-                                        wintypes.DWORD],
-        }.get(name, [wintypes.HANDLE])
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                 wintypes.DWORD]
     return kernel32
 
 
@@ -399,4 +452,4 @@ def _kill_with_us() -> int:
 
 
 __all__ = ["ADAPTER", "Child", "FIRMWARE", "Windows", "adapter_up", "service_command",
-           "task_xml"]
+           "fixed_addresses", "task_xml"]

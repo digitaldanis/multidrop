@@ -90,6 +90,11 @@ static uint8_t *load(const char *dir, const char *name, size_t *n) {
 }
 static int set_up(struct radio_setup *s, const char *firmware) {
     if (!firmware) return 1;
+    if (files[0]) { /* a second time */
+        fake_free(&fake);
+        free(files[0]);
+        free(files[1]);
+    }
     fake_init(&fake, 5);
     fake_io(&fake, &io);
     hal = (struct mt_hal){&fake, rr, wr, nap, now, quiet, fake.view, 0, MT_MEMORY_PAGES * 4096u, fake.bus};
@@ -232,6 +237,14 @@ int main(int argc, char **argv) {
         CHECK(next_done(&d) == RADIO_NOTHING);
     }
 
+#ifndef CARD_MT7921
+    /* The firmware turns interrupts on again: off within a second. */
+    fake.regs[0xd4204u / 4] = fake.regs[0x10188u / 4] = 7;
+    pass_time(500000);
+    CHECK(RADIO.receive(&f) == RADIO_NOTHING);
+    CHECK(fake.regs[0xd4204u / 4] == 0 && fake.regs[0x10188u / 4] == 0);
+#endif
+
     /* channels */
     CHECK(RADIO.set_channel(6) == RADIO_OK && RADIO.channel() == 6 && tuned() == 6);
     air(frame, mpdu(frame, US, PEER, 40), 6, 0);
@@ -239,6 +252,23 @@ int main(int argc, char **argv) {
     CHECK(RADIO.set_channel(200) == RADIO_REFUSED && RADIO.channel() == 6);
     CHECK(RADIO.may_send(6) && RADIO.may_send(44) && !RADIO.may_send(52) && !RADIO.may_send(14) && !RADIO.may_send(0));
 
+#ifndef CARD_MT7921
+    /* Never hears of anything again: an error, not busy for ever. */
+    hold(1);
+    len = mpdu(frame, PEER, US, 100);
+    while (RADIO.transmit(frame, len, 24, 7) == RADIO_OK) {}
+    pass_time(2500000);
+    while (next_done(&d) == RADIO_ONE) CHECK(d.result == RL_TXR_LOST);
+    CHECK(RADIO.transmit(frame, len, 24, 8) == RADIO_FAILED);
+    hold(0);
+
+    /* A country the firmware has no rules for still gets the general ones. */
+    RADIO.stop();
+    CHECK(set_up(&setup, argv[1]) == 0);
+    memcpy(setup.country, "GG", 3);
+    setup.channel = 6;
+    CHECK(RADIO.start(&setup) == RADIO_OK && RADIO.may_send(6));
+#endif
     CHECK(in_order());
     kill_card();
     pass_time(1000000);

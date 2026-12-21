@@ -25,6 +25,8 @@ POLL = 0.5
 SHUTDOWN_GRACE = 3.0
 VENDOR_TIMEOUT = 40.0
 RECONNECT_TIMEOUT = 25.0
+RETRY = 300                     # when the card did not come back
+NOT_ALLOWED = 3                 # the radio's exit code: no sending on this channel here
 
 # Where Apple devices meet on channel 149 instead of 44.
 CHANNEL_149 = frozenset("AR AU BO BR CA CL CN CO CR EC GT HK HN IN KR MO MX MY NI NZ PA PE PH "
@@ -81,6 +83,8 @@ class System(Protocol):
 
     def save_wifi(self, card: Card) -> None: ...
     def restore_wifi(self, card: Card) -> None: ...
+    def owes_wifi(self) -> bool: ...
+    def set_owes_wifi(self, owes: bool) -> None: ...
     def was_connected(self) -> bool: ...
     def connected(self, card: Card) -> bool: ...
     def reconnect(self, card: Card) -> None: ...
@@ -126,12 +130,18 @@ def give_back(system: System) -> bool:
             return False
         system.log(f"the card is back: {card}")
         # The adapter is a new one to Windows and knows no networks.
-        _try(system, "saved networks", lambda: system.restore_wifi(card))
+        _return_networks(system, card)
         if system.was_connected():
             _try(system, "reconnecting", lambda: _reconnect(system, card))
         system.set_taken(False)
         _try(system, "watchdog", system.disarm_watchdog)
         return True
+
+
+def _return_networks(system: System, card: Card) -> None:
+    """Until this worked completely the networks stay noted down."""
+    if _try(system, "saved networks", lambda: system.restore_wifi(card)):
+        _try(system, "saved networks", lambda: system.set_owes_wifi(False))
 
 
 def _wait_for_vendor(system: System) -> Card | None:
@@ -155,11 +165,13 @@ def _reconnect(system: System, card: Card) -> None:
     system.log("Wi-Fi is connected" if system.connected(card) else "Wi-Fi is on but not connected yet")
 
 
-def _try(system: System, what: str, step: Callable[[], object]) -> None:
+def _try(system: System, what: str, step: Callable[[], object]) -> bool:
     try:
         step()
-    except Exception as e:      # the card is back; the rest is a convenience
+    except Exception as e:      # the card is back; the rest must not undo that
         system.log(f"{what}: {e}")
+        return False
+    return True
 
 
 class Session:
@@ -175,14 +187,28 @@ class Session:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._leave_card = False
+        self._closed = False
 
     def recover(self) -> None:
         """At the start of the service: is there anything left to undo?"""
         self.system.stop_leftovers()
         if self.system.is_taken() or self.system.our_packages():
             self.system.log("the card was not given back last time")
-            if not give_back(self.system):
+            if not self._give_back():
                 self.error = "Wi-Fi could not be turned back on. Restart the computer."
+        elif self.system.owes_wifi() and (card := self.system.card()) and card.on_vendor_driver:
+            _return_networks(self.system, card)
+
+    def _give_back(self) -> bool:
+        """give_back(), and a task that tries again if it did not work."""
+        system = self.system
+        try:
+            if give_back(system):
+                return True
+        except Exception as e:
+            system.log(f"giving the card back: {type(e).__name__}: {e}")
+        _try(system, "watchdog", lambda: system.arm_watchdog(RETRY))
+        return False
 
     def start(self, seconds: int, country: str) -> None:
         """Returns when AirDrop is on. Refused says why not; Wi-Fi is back then."""
@@ -192,6 +218,8 @@ class Session:
                                     and country.isupper()):
             raise Refused("country: two capital letters")
         with self._lock:
+            if self._closed:
+                raise Refused("MultiDrop's radio is about to end. Try again in a moment.")
             if self.state != "off":
                 raise Refused("AirDrop is already on or about to change")
             self.state, self.error = "starting", ""
@@ -210,6 +238,12 @@ class Session:
         thread = self._thread
         if thread is not None:
             thread.join()
+
+    def close(self) -> None:
+        """The service ends: stop(), and nothing starts any more."""
+        with self._lock:
+            self._closed = True
+        self.stop()
 
     def leave_for_shutdown(self) -> None:
         """Windows is shutting down and gives us seconds, too few to give the
@@ -234,6 +268,7 @@ class Session:
             with system.card_lock():
                 system.set_taken(True)
                 taken = True
+                system.set_owes_wifi(True)
                 system.take_card(card)
             self._check_stop()
             self._radio(card, seconds, country, children)
@@ -252,8 +287,9 @@ class Session:
             self.state = "stopping"
             self._end(children, taken)
             self.channel = 0
-            self.state = "off"
-            self._settled.set()
+            with self._lock:            # start() must not come in between
+                self.state = "off"
+                self._settled.set()
 
     def _failed(self, why: str) -> None:
         if why:
@@ -270,6 +306,9 @@ class Session:
         if missing := system.missing_files():
             raise Refused(f"MultiDrop's radio is incomplete ({', '.join(missing)} missing). "
                           "Install MultiDrop again.")
+        if (system.is_taken() or system.our_packages()) and not self._give_back():
+            raise Refused("Wi-Fi could not be turned back on after the last time. Restart the "
+                          "computer.")
         card = system.card()
         if card is None:
             raise Refused("There is no Wi-Fi card here that MultiDrop can use for AirDrop.")
@@ -287,8 +326,25 @@ class Session:
     def _radio(self, card: Card, seconds: int, country: str, children: list[Child]) -> None:
         system = self.system
         self.channel = pick_channel(card.chip, country)
-        children.append(system.start_radio(card, self.channel, country, seconds + RADIO_MARGIN))
-        children.append(system.start_awdl(self.channel))
+        while True:
+            children.append(system.start_radio(card, self.channel, country, seconds + RADIO_MARGIN))
+            children.append(system.start_awdl(self.channel))
+            try:
+                self._wait_for_adapter(children)
+            except Refused:
+                if children[0].exit_code() != NOT_ALLOWED or self.channel == 6:
+                    raise
+                system.log(f"the card may not send on channel {self.channel} here; trying 6")
+                self._check_stop()
+                _end_child(children[1], 0)
+                children.clear()
+                self.channel = 6        # allowed everywhere, and Apple devices visit it too
+            else:
+                system.log(f"AirDrop is on, channel {self.channel}")
+                return
+
+    def _wait_for_adapter(self, children: list[Child]) -> None:
+        system = self.system
         end = system.now() + ADAPTER_TIMEOUT
         while not system.adapter_up():
             self._check_stop()
@@ -296,7 +352,6 @@ class Session:
             if system.now() > end:
                 raise Refused("The radio started, but the AirDrop network did not come up.")
             system.sleep(POLL)
-        system.log(f"AirDrop is on, channel {self.channel}")
 
     def _check_children(self, children: list[Child]) -> None:
         for name, child in zip(("radio", "AWDL program"), children, strict=False):
@@ -314,17 +369,13 @@ class Session:
             patience = 15 if had_client and child is children[0] else 0
             _try(system, "stopping the radio", lambda c=child, p=patience: _end_child(c, p))
         if not taken:
-            _try(system, "watchdog", system.disarm_watchdog)
+            if not system.is_taken():
+                _try(system, "watchdog", system.disarm_watchdog)
             return
         if self._leave_card:
             system.log("Windows is shutting down; Wi-Fi comes back after the next start")
             return
-        try:
-            back = give_back(system)
-        except Exception as e:
-            system.log(f"giving the card back: {type(e).__name__}: {e}")
-            back = False
-        if not back:
+        if not self._give_back():
             self.error = ("Wi-Fi could not be turned back on. MultiDrop tries again in a few "
                           "minutes; restarting the computer helps too.")
 

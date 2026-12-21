@@ -27,7 +27,7 @@ os.environ.pop("PSModulePath", None)        # PowerShell 7's keeps Windows' own 
 from multidrop_radio import cards, pipe  # noqa: E402
 
 APP = Path(os.environ["ProgramFiles"]) / "MultiDrop Radio"
-DATA = Path(os.environ["ProgramData"]) / "MultiDrop Radio"
+DATA = APP / "data"
 SETUP = ROOT / "dist" / "MultiDrop-AirDrop-Setup.exe"
 SETUP_LOG = Path(os.environ["TEMP"]) / "multidrop-radio-setup.log"
 SILENT = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
@@ -209,7 +209,9 @@ def main() -> None:
           "only administrators may read the service's folder")
     certificates = "(Get-ChildItem Cert:\\{} | Where-Object Subject -like '*MultiDrop*').Count"
     check(powershell(certificates.format("LocalMachine\\Root")) == "1", "certificate in place")
-    check(powershell(certificates.format("CurrentUser\\My")) in ("", "0"), "its private key is gone")
+    path = powershell(r"(Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\MultiDropRadio).ImagePath")
+    check(path.startswith('"') and path.endswith('"'), f"the service's path is quoted: {path}")
+    check(powershell(certificates.format("LocalMachine\\My")) in ("", "0"), "its private key is gone")
 
     test_service()
     said = as_system(str(APP / "MultiDropRadio.exe"), "--check")

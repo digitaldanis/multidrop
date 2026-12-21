@@ -222,9 +222,13 @@ class Serve(unittest.TestCase):
                      ["serve", "--card", "loopback", "--channel", "6", "--data-rate", "11"],
                      ["serve", "--card", "loopback", "--channel", "6", "--mac", "01:00:00:00:00:01"],
                      ["serve", "--card", "loopback", "--channel", "6", "--mac", "02:00:00:00:00:01x"],
-                     ["serve", "--card", "loopback", "--channel", "52"]):
+                     ["serve", "--card", "loopback", "--channel", "178"]):
             with self.subTest(args=args):
                 self.assertEqual(subprocess.run([PROGRAM, *args], capture_output=True, timeout=5).returncode, 2)
+
+    def test_channel_without_permission(self):
+        r = subprocess.run([PROGRAM, "serve", "--card", "loopback", "--channel", "52"], capture_output=True, timeout=5)
+        self.assertEqual(r.returncode, 3)
 
     def test_memory(self):
         r = subprocess.run([PROGRAM, "memory"], capture_output=True, text=True, timeout=5)

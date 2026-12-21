@@ -38,7 +38,12 @@ version, run `MultiDrop-AirDrop-Setup.exe` from the
 [download page](../../../releases/latest). Windows asks for permission once.
 
 While AirDrop is on, **this PC has no Wi-Fi** (Ethernet keeps working). The
-card then gets its own driver back and Windows connects again.
+card then gets its own driver back and Windows connects again. To Windows it is a
+new card every time. MultiDrop saves and restores your Wi-Fi networks; it does
+not touch a card with settings it could not restore, which are a fixed IP
+address or DNS server, a company network with a user name, and networks set by
+an administrator. Networks of these kinds that you are *not* connected to may
+have to be set up again.
 
 What the setup puts on the PC, and why:
 
@@ -61,8 +66,9 @@ administrator:
 "C:\Program Files\MultiDrop Radio\MultiDropRadio.exe" --give-back
 ```
 
-and send us the logs from `C:\ProgramData\MultiDrop Radio`. Addresses and names of
-devices are left out of them.
+and send us the logs from `C:\Program Files\MultiDrop Radio\data` (only
+administrators can open it). Addresses and names of devices are left out of them,
+but look through them first.
 
 ## Linux
 
