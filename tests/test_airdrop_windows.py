@@ -12,9 +12,13 @@ from multidrop import airdrop_windows as aw
 from multidrop.backends.airdrop import netif
 
 
-def adapter(name, nice, index, *addresses):
-    ips = [SimpleNamespace(ip=(a, 0, index) if ":" in a else a) for a in addresses]
-    return SimpleNamespace(name=name, nice_name=nice, index=index, ips=ips)
+def adapter(name, friendly, index, *addresses, description="Wintun Userspace Tunnel"):
+    """Shaped like ifaddr 0.2.0 on Windows (_win32.py): `name` is the GUID,
+    `nice_name` the adapter's description, and the friendly name ("awdl0")
+    is only on each address, as IP.nice_name."""
+    ips = [SimpleNamespace(ip=(a, 0, index) if ":" in a else a, nice_name=friendly)
+           for a in addresses]
+    return SimpleNamespace(name=name, nice_name=description, index=index, ips=ips)
 
 
 def test_mac_from_link_local():
@@ -36,6 +40,8 @@ def test_windows_adapter_by_friendly_name_with_numeric_scope():
     assert found.scoped == "fe80::a8bb:ccff:fedd:eeff%23"
     assert (found.index, found.mac) == (23, "aabbccddeeff")
     assert netif.pick(adapters, "awdl1", windows=True) is None
+    # The description is not a name to find the adapter by.
+    assert netif.pick(adapters, "Wintun Userspace Tunnel", windows=True) is None
 
 
 def test_adapter_without_link_local_is_not_ready():
