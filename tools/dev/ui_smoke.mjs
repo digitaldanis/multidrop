@@ -66,7 +66,7 @@ const href = await phone.getAttribute("li a", "href");
 const got = await (await phone.request.get(new URL(href, shareUrl).toString())).text();
 step(`phone downloaded: ${got}`);
 await phone.screenshot({ path: `${shots}/phone-share.png` });
-await page.waitForFunction(() => document.querySelector("#share-info").textContent.includes("1 Download"));
+await page.waitForFunction(() => document.querySelector("#share-info").textContent.includes("1 download"));
 await page.click("#share-stop");
 await page.waitForSelector("#share[hidden]", { state: "attached" });
 step("share stopped");
@@ -78,13 +78,13 @@ await page.uncheck("#offers .offer label:has-text('zwei.jpg') input");
 await page.screenshot({ path: `${shots}/ui-offer-select.png`, fullPage: true });
 await page.click("#offers .offer [data-action=accept-selected]");
 await lines.next();   // python: "MULTI_DONE"
-await page.waitForFunction(() => document.querySelector("#log").textContent.includes("(2 von 3)"));
-step("partial accept logged: " + (await page.textContent("#log li:has-text('2 von 3')")));
+await page.waitForFunction(() => document.querySelector("#log").textContent.includes("(2 of 3)"));
+step("partial accept logged: " + (await page.textContent("#log li:has-text('2 of 3')")));
 
 // LocalSend receiver with a PIN: first try fails, the job offers a PIN field.
 console.log("READY_FOR_PIN");
 const [, tabletPort, tabletPin] = (await lines.next()).value.split(" ");
-await page.click("details summary");
+await page.click("#nearby details summary");
 await page.fill("#manual-address", `127.0.0.1:${tabletPort}`);
 await page.selectOption("#manual-protocol", "localsend");
 await page.click("#manual button[type=submit]");
@@ -109,7 +109,7 @@ await page.goto(newUrl);
 await page.waitForFunction(() => document.querySelector("#status").textContent.includes("visible as"));
 await page.waitForSelector("#log li.old", { timeout: 10000 });
 const old = await page.$$eval("#log li.old", (li) => li.map((l) => l.textContent));
-if (!old.some((t) => t.includes("empfangen: vom-handy.jpg"))) throw new Error("history lost: " + old);
+if (!old.some((t) => t.includes("received: vom-handy.jpg"))) throw new Error("history lost: " + old);
 step(`after restart: ${old.length} older entries, e.g. "${old.find((t) => t.includes("received"))}"`);
 await page.screenshot({ path: `${shots}/ui-history.png`, fullPage: true });
 

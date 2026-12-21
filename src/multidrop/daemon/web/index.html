@@ -5,37 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>MultiDrop</title>
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <header>
-  <h1>MultiDrop</h1>
-  <div id="status">connecting …</div>
+  <img src="icon.svg" alt="" width="40" height="40">
+  <div class="title">
+    <h1>MultiDrop</h1>
+    <div id="status">connecting …</div>
+  </div>
+  <div id="airdrop">
+    <span id="airdrop-state" class="meta" aria-live="polite"></span>
+    <button type="button" id="airdrop-switch" role="switch" aria-checked="false">
+      AirDrop <span class="track" aria-hidden="true"></span>
+    </button>
+  </div>
 </header>
 
-<p id="notoken" class="warn" hidden>
+<p id="notoken" class="card alert" hidden>
   No access token in the address. Open the interface with
   <code>multidrop ui --open</code> (the URL is also in
   <code>$XDG_RUNTIME_DIR/multidrop/url</code>).
 </p>
 
 <main>
-  <section id="network" class="card warn" hidden>
+  <section id="network" class="card alert" hidden>
     <h2>Phones can’t reach this PC yet</h2>
     <p>The Windows Firewall blocks phones from connecting. MultiDrop can allow devices on your
-      local network – nothing from the internet. Windows asks once for permission: choose <b>Yes</b>.</p>
+      local network, nothing from the internet. Windows asks once for permission: choose <b>Yes</b>.</p>
     <button type="button" class="primary" id="network-allow">Let phones connect</button>
     <p class="meta" id="network-status"></p>
   </section>
 
-  <section id="welcome" class="card welcome" hidden>
+  <section id="welcome" class="card" hidden>
     <h2>Welcome to MultiDrop</h2>
-    <p>Phones and computers nearby can now send files to this PC – and you can send to them.</p>
+    <p>Phones and computers nearby can now send files to this PC, and you can send to them.</p>
     <ul>
       <li><b>Android or Samsung phone:</b> tap Share → Quick Share and pick <b class="alias"></b>.</li>
-      <li><b>iPhone:</b> use the free LocalSend app. “Download in the browser” below needs no app,
-        but Safari on many iPhones refuses it on a home network.</li>
+      <li><b>iPhone:</b> turn on AirDrop at the top right. If this PC’s Wi-Fi card can’t do it,
+        use the free LocalSend app on the iPhone.</li>
       <li><b>From this PC:</b> drag files onto a device below, or right-click files in Explorer → Send to → MultiDrop.</li>
     </ul>
     <p class="hint">Windows asks once whether MultiDrop may make changes: choose <b>Yes</b>,
@@ -44,37 +54,43 @@
     <button type="button" class="primary" id="welcome-ok">Got it</button>
   </section>
 
+  <section id="airdrop-panel" class="card" hidden>
+    <h2 id="airdrop-title"></h2>
+    <p id="airdrop-text"></p>
+    <div class="row">
+      <button type="button" class="primary" id="airdrop-confirm">Turn on</button>
+      <a class="button primary" id="airdrop-get" target="_blank" rel="noreferrer">How to get it</a>
+      <button type="button" id="airdrop-close">Close</button>
+    </div>
+  </section>
+
   <section id="offers-section" hidden>
     <h2>Incoming</h2>
     <div id="offers"></div>
   </section>
 
-  <section id="selection-section" hidden>
+  <section id="selection-section" class="card" hidden>
     <div class="row">
       <h2>Ready to send</h2>
       <button id="selection-clear" type="button">Clear</button>
     </div>
+    <ul id="selection" class="files"></ul>
     <p class="hint">Click a device, the QR code or the browser download to send these.</p>
-    <ul id="selection" class="card files"></ul>
   </section>
 
-  <section>
+  <section id="nearby">
     <div class="row">
-      <h2>Devices</h2>
+      <h2>Nearby</h2>
       <button id="refresh" type="button">Search</button>
     </div>
-    <p class="hint">Drop files or folders on a device – or click it and choose.</p>
-    <div id="devices" class="grid"></div>
-    <div class="card drop" id="qr-card" data-qr="1">
-      <div class="name">Via QR code (Quick Share)</div>
-      <div class="meta">For Android/Samsung when the phone does not show up in the list: drop files here, then scan the code with the phone.</div>
-      <div id="qr"></div>
-    </div>
+    <div id="devices"></div>
+    <div class="here" aria-hidden="true"></div>
+    <p class="hint">Drop files on a device, or click it and choose.</p>
     <details>
-      <summary>Device by address</summary>
+      <summary>Add a device by its address</summary>
       <form id="manual" class="row">
-        <input id="manual-address" placeholder="192.168.1.23 or 192.168.1.23:53318" required>
-        <select id="manual-protocol">
+        <input id="manual-address" placeholder="192.168.1.23 or 192.168.1.23:53318" aria-label="Address" required>
+        <select id="manual-protocol" aria-label="Protocol">
           <option value="quickshare">Quick Share</option>
           <option value="localsend">LocalSend</option>
         </select>
@@ -83,95 +99,101 @@
     </details>
   </section>
 
-  <section>
-    <h2>No app needed: download in the browser</h2>
-    <p class="hint">For any device without Quick Share/LocalSend: drop files here.
-      A device on the same Wi-Fi scans the code and downloads in its browser (LocalSend download, with PIN).
-      Runs until “Stop” or until the time is up.</p>
-    <p class="hint"><b>iPhone:</b> if Safari says “HTTPS-Only” or “network connection lost”,
-      it refuses local addresses; use the free LocalSend app instead.</p>
+  <section class="ways">
+    <div class="card drop" id="qr-card" data-qr="1">
+      <h2>QR code</h2>
+      <p>An Android or Samsung phone isn’t in the list? Drop files here and scan the code with it.</p>
+      <div id="qr"></div>
+    </div>
+
     <div class="card drop" id="share-card">
-      <div class="name">Offer files for download</div>
-      <div class="row meta">
-        <label>Duration <select id="share-minutes" data-stop="1">
+      <h2>Browser download</h2>
+      <p>For any phone on your Wi-Fi, without an app: drop files here, then scan the code.</p>
+      <details data-stop="1">
+        <summary>Options</summary>
+        <label>Available for <select id="share-minutes">
           <option value="5">5 min</option><option value="15" selected>15 min</option>
           <option value="60">60 min</option></select></label>
-        <label><input type="checkbox" id="share-nopin" data-stop="1"> without PIN (secret link only)</label>
-        <label title="For browsers that refuse plain http. They warn once about the certificate. iPhones may refuse it on a local network; use LocalSend there."><input type="checkbox" id="share-https" data-stop="1"> secure link (https)</label>
+        <label><input type="checkbox" id="share-nopin"> No PIN, only the secret link</label>
+        <label title="For browsers that refuse plain http. They warn once about the certificate. iPhones may refuse it on a local network; use LocalSend there."><input type="checkbox" id="share-https"> Encrypted link (https)</label>
+        <p class="hint">Safari on iPhones often refuses local addresses (“HTTPS-Only”, “network
+          connection lost”). Use AirDrop or the free LocalSend app there.</p>
+      </details>
+      <div id="share" data-stop="1" hidden>
+        <p class="notice" id="share-hotspot" hidden>This PC is on an iPhone’s hotspot. That iPhone
+          itself cannot open the link; other phones in the hotspot can. To get the files onto the
+          hotspot iPhone, connect both to a normal Wi-Fi.</p>
+        <div id="share-qr"></div>
+        <p><a id="share-url" target="_blank" rel="noreferrer"></a></p>
+        <p id="share-pin-row">PIN <span id="share-pin" class="pin"></span></p>
+        <p class="meta" id="share-tls-hint">The browser warns once that the connection is not private:
+          continue anyway, the link is still encrypted. iPhones may refuse it without a way to
+          continue; use the free LocalSend app there.</p>
+        <p class="meta" id="share-info"></p>
+        <button type="button" id="share-stop" class="danger">Stop</button>
       </div>
     </div>
-    <div id="share" class="card" hidden>
-      <p class="notice" id="share-hotspot" hidden>This PC is on an iPhone’s hotspot. That iPhone
-        itself cannot open the link – other phones in the hotspot can. To get the files onto the
-        hotspot iPhone, connect both to a normal Wi-Fi.</p>
-      <div id="share-qr"></div>
-      <p><a id="share-url" target="_blank" rel="noreferrer"></a></p>
-      <p id="share-pin-row">PIN: <span id="share-pin" class="pin"></span></p>
-      <p class="meta" id="share-tls-hint">The browser warns once that the connection is not private:
-        continue anyway, the link is still encrypted. iPhones may refuse it without a way to
-        continue; use the free LocalSend app there.</p>
-      <p class="meta" id="share-info"></p>
-      <button type="button" id="share-stop" class="danger">Stop</button>
+
+    <div class="card">
+      <h2>Text or link</h2>
+      <form id="text-form">
+        <textarea id="text" rows="3" placeholder="Text or https://…" aria-label="Text or link" required></textarea>
+        <div class="row">
+          <select id="text-target" aria-label="Send to"></select>
+          <button type="submit">Send</button>
+        </div>
+      </form>
     </div>
   </section>
 
-  <section>
-    <h2>Send text or a link</h2>
-    <form id="text-form">
-      <textarea id="text" rows="2" placeholder="Text or https://…" required></textarea>
-      <div class="row">
-        <select id="text-target"></select>
-        <button type="submit">Send</button>
-      </div>
-    </form>
-  </section>
-
-  <section>
+  <section id="jobs-section" hidden>
     <h2>Transfers</h2>
     <div id="jobs"></div>
   </section>
 
-  <section id="desktop-mirror" hidden>
-    <h2>Show this PC’s screen on a TV</h2>
-    <p class="hint">AirPlay screen mirroring to an Apple TV, a Mac or an AirPlay TV on your Wi-Fi.
-      The PC’s sound plays on the TV too.</p>
-    <div class="row">
-      <select id="screen" aria-label="TV"></select>
-      <button type="button" class="primary" id="mirror-start">Mirror</button>
+  <section class="ways">
+    <div class="card" id="desktop-mirror" hidden>
+      <h2>Mirror this screen</h2>
+      <p>To an Apple TV, a Mac or an AirPlay TV on your Wi-Fi, with sound.</p>
+      <div class="row">
+        <select id="screen" aria-label="TV"></select>
+        <button type="button" class="primary" id="mirror-start">Mirror</button>
+      </div>
+      <ul id="mirror-streams"></ul>
+      <form id="mirror-pin" class="row" hidden>
+        <label for="mirror-code" id="mirror-pin-label"></label>
+        <input id="mirror-code" autocomplete="off" required>
+        <button type="submit" class="primary">Connect</button>
+      </form>
+      <p class="meta" id="mirror-status"></p>
     </div>
-    <ul id="mirror-streams"></ul>
-    <form id="mirror-pin" class="row" hidden>
-      <label for="mirror-code" id="mirror-pin-label"></label>
-      <input id="mirror-code" autocomplete="off" required>
-      <button type="submit" class="primary">Connect</button>
-    </form>
-    <p class="meta" id="mirror-status"></p>
+
+    <div class="card" id="desktop-audio" hidden>
+      <h2>Play sound on a speaker</h2>
+      <p>Apple TV, HomePod, Sonos and other AirPlay speakers. They are about 2 seconds behind;
+        the PC’s own speakers keep playing.</p>
+      <div class="row">
+        <select id="speaker" aria-label="Speaker"></select>
+        <button type="button" class="primary" id="speaker-play">Play</button>
+        <button type="button" id="speaker-stop" hidden>Stop</button>
+        <button type="button" id="speaker-search">Search again</button>
+      </div>
+      <label class="row">Volume <input type="range" id="speaker-volume" min="0" max="100" step="5"></label>
+      <p class="meta" id="speaker-status"></p>
+    </div>
   </section>
 
-  <section id="desktop-audio" hidden>
-    <h2>Play this PC’s sound on a speaker</h2>
-    <p class="hint">AirPlay speakers and TVs on your Wi-Fi (Apple TV, HomePod, Sonos …).
-      The PC’s own speakers keep playing; the speaker is about 2 seconds behind.</p>
-    <div class="row">
-      <select id="speaker" aria-label="Speaker"></select>
-      <button type="button" class="primary" id="speaker-play">Play</button>
-      <button type="button" id="speaker-stop" hidden>Stop</button>
-      <button type="button" id="speaker-search">Search again</button>
-    </div>
-    <label class="row">Volume <input type="range" id="speaker-volume" min="0" max="100" step="5"></label>
-    <p class="meta" id="speaker-status"></p>
-  </section>
-
-  <section id="desktop-settings" hidden>
+  <section id="desktop-settings" class="card" hidden>
     <h2>Settings</h2>
-    <p><label><input type="checkbox" id="set-autostart"> Start MultiDrop when I sign in to Windows (recommended, so phones can always reach you)</label></p>
-    <p><label><input type="checkbox" id="set-sendto"> Show “MultiDrop” when I right-click files → Send to</label></p>
-    <p><button type="button" id="open-downloads">Open received files</button></p>
+    <label><input type="checkbox" id="set-autostart"> Start MultiDrop when I sign in to Windows, so phones can always reach this PC</label>
+    <label><input type="checkbox" id="set-sendto"> Show “MultiDrop” when I right-click files → Send to</label>
+    <button type="button" id="open-downloads">Open received files</button>
   </section>
 
   <section>
     <h2>History</h2>
     <ol id="log" reversed></ol>
+    <p class="hint" id="log-empty">Nothing yet.</p>
   </section>
 </main>
 

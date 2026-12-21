@@ -130,7 +130,7 @@ async def main(shots: str) -> int:
                 print("PY daemon restarted", flush=True)
                 await reply(f"RESTARTED {url}")
         rc = await node.wait()
-        got = (phone_cfg.download_dir / "gruss.txt").read_text()
+        got = (phone_cfg.download_dir / "hello.txt").read_text()
         print(f"PY phone got gruss.txt: {got!r}")
         if tablet is not None:
             got = [p.name for p in tablet.config.download_dir.iterdir()]
