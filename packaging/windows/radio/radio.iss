@@ -34,7 +34,7 @@ CloseApplications=no
 RestartApplications=no
 
 [Messages]
-WelcomeLabel2=This lets MultiDrop send to and receive from iPhones, iPads and Macs near you with AirDrop.%n%nWindows' Wi-Fi drivers cannot talk to AirDrop. While AirDrop is on in MultiDrop, for a few minutes, a small driver of MultiDrop runs the Wi-Fi card instead: this computer has no Wi-Fi during that time. Afterwards the card gets its own driver back.%n%nSo that Windows accepts the driver, setup makes a certificate on this computer, signs the driver with it and deletes the key right away.%n%nThis is new and has been tried on few computers so far.
+WelcomeLabel2=This lets MultiDrop send to and receive from iPhones, iPads and Macs near you with AirDrop.%n%nWindows' Wi-Fi drivers cannot talk to AirDrop. While AirDrop is on in MultiDrop, for a few minutes, a small driver of MultiDrop runs the Wi-Fi card instead: this computer has no Wi-Fi during that time. Afterwards the card gets its own driver back.%n%nSo that Windows accepts the driver, setup makes a certificate on this computer, signs the driver with it and deletes the key right away.%n%nThis is new and experimental.
 
 [Files]
 Source: "setup.ps1"; Flags: dontcopy

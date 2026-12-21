@@ -1,6 +1,7 @@
-"""Owly's radio service, owlyd, over the system D-Bus (Linux).
+"""The radio service on Linux, over the system D-Bus.
 
-https://github.com/t4t5/owly, API `io.github.t4t5.Owly.Radio1`: Acquire()
+It is owlyd (https://github.com/t4t5/owly), which our package multidrop-radio
+brings; Owly's own package works as well. API `io.github.t4t5.Owly.Radio1`: Acquire()
 lends the radio for some seconds and brings `awdl0` up, Release() gives it
 back and returns once Wi-Fi is restored. The lease ends by itself when its
 time is up or when we drop off the bus, so a crash never leaves the Wi-Fi
@@ -30,7 +31,7 @@ PROPERTIES = "org.freedesktop.DBus.Properties"
 MISSING = {"org.freedesktop.DBus.Error.ServiceUnknown",
            "org.freedesktop.DBus.Error.NameHasNoOwner",
            "org.freedesktop.DBus.Error.Spawn.ServiceNotFound"}
-URL = "https://github.com/t4t5/owly#install"
+URL = "https://github.com/digitaldanis/multidrop/blob/main/docs/AIRDROP.md#linux"
 
 
 class OwlyError(TransferError):
@@ -40,7 +41,7 @@ class OwlyError(TransferError):
 
 
 class OwlyRadio(Radio):
-    name = "Owly"
+    name = "the AirDrop radio"
 
     def __init__(self, bus_address: str | None = None):
         self._address = bus_address     # tests: a private bus
@@ -65,7 +66,7 @@ class OwlyRadio(Radio):
                 destination=NAME, path=PATH, interface=interface, member=member,
                 signature=signature, body=body or [])), timeout)
         except TimeoutError:
-            raise TransferError(f"Owly did not answer in time ({member})") from None
+            raise TransferError(f"the AirDrop radio did not answer in time ({member})") from None
         if reply.message_type is MessageType.ERROR:
             raise OwlyError(reply.error_name or "", str(reply.body[0]) if reply.body else "")
         return reply.body
@@ -83,11 +84,11 @@ class OwlyRadio(Radio):
             return from_report(data)
         except OwlyError as e:
             if e.error in MISSING:
-                return Probe(say="AirDrop needs Owly, a free radio service for your Wi-Fi card. "
-                                 "Install it once, then try again.", url=URL)
-            return Probe(installed=True, say=f"Owly: {e}")
+                return Probe(say="AirDrop needs MultiDrop's radio service for your Wi-Fi card. "
+                                 "Install the package multidrop-radio, then try again.", url=URL)
+            return Probe(installed=True, say=f"AirDrop radio: {e}")
         except (TransferError, ValueError) as e:
-            return Probe(installed=True, say=f"Owly: {e}")
+            return Probe(installed=True, say=f"AirDrop radio: {e}")
         finally:
             bus.disconnect()
 
@@ -99,7 +100,7 @@ class OwlyRadio(Radio):
         except BaseException as e:
             bus.disconnect()            # ends a lease that was granted meanwhile
             if isinstance(e, OwlyError):
-                raise TransferError(f"Owly: {e}") from None
+                raise TransferError(f"AirDrop radio: {e}") from None
             raise
         self._bus, self._lease = bus, lease
         burst = link.get("announce")

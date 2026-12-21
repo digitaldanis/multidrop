@@ -1,62 +1,90 @@
 # AirDrop
 
 AirDrop does not use your Wi-Fi network. Apple devices talk over AWDL, their
-own Wi-Fi link on channels 6, 44 and 149, and `awdl0` is the network interface
-it appears as. MultiDrop speaks AirDrop itself; a separate program, the
-**radio**, has to provide `awdl0`. You install it once. After that the AirDrop
-switch in MultiDrop does the rest: it starts the radio, announces this
-computer, and gives the Wi-Fi card back when the time is up.
+own Wi-Fi link on channels 6, 44 and 149, and normal Wi-Fi drivers cannot do
+that. MultiDrop brings its own **radio** for it. Flip the AirDrop switch: the
+radio takes the Wi-Fi card, this computer shows up on iPhones, iPads and Macs
+nearby, and when the time is up the card goes back.
 
-| | Radio | Wi-Fi cards |
+What can your computer do? `multidrop airdrop check` (changes nothing), or just
+flip the switch.
+
+| | Wi-Fi cards | Normal Wi-Fi meanwhile |
 |---|---|---|
-| Linux | [Owly](https://github.com/t4t5/owly) (MIT) | about 25: MediaTek MT7925, Intel 9260 to BE200, Realtek RTL88xx … ([list](https://github.com/t4t5/owly#supported-hardware)) |
-| Windows | [nekodrop](https://github.com/zheznanohana/nekodrop) (GPL-2.0) | Intel AX200 to BE211, MediaTek MT7902 to MT7927, several Realtek ([list](https://github.com/zheznanohana/nekodrop/blob/main/docs/COMPATIBILITY.md)) |
+| Linux | about 25: MediaTek MT7925, Intel 9260 to BE200, Realtek RTL88xx … ([list](https://github.com/t4t5/owly#supported-hardware)) | stays on or pauses, depending on the card |
+| Windows 10/11 (64-bit) | MediaTek MT7921 and MT7925, built in | pauses |
 
-What does your computer have? `multidrop airdrop check` (read-only).
+No such card? iPhones reach the PC with the free LocalSend app.
 
-**Tested:** Linux → Mac with omdrop-owl on a MediaTek MT7925. The new parts
-(Owly, nekodrop, the switch) are tested in CI without a radio: two MultiDrops
-find each other and send a file over a real network interface, on Linux and on
-Windows. Not yet tried: a Windows PC with nekodrop and an iPhone. If you do,
-please [tell us](../../../issues/new/choose) how it went.
+## How well is it tested?
 
-## Linux
+- **Linux → Mac:** done with a MediaTek MT7925, with the radio of earlier
+  versions.
+- **Windows:** new in 0.4, please treat it as experimental. Every change is
+  tested on a real Windows in CI: the driver is built, signed, accepted, loaded
+  and removed; whole sessions run with a pretended card; and two MultiDrops send
+  each other files over `awdl0`. The part that talks to the chip builds on two
+  projects that exchanged files with iPhones, one computer each.
+  **We have not tried our own build with a real card and an iPhone yet.**
 
-```bash
-tools/install-airdrop.sh        # Debian, Ubuntu, Fedora: downloads Owly, checks its SHA-256
-yay -S owly                     # Arch
-```
-
-Then turn AirDrop on in MultiDrop. No password is needed at your own screen.
-Whether the normal Wi-Fi stays on depends on the card; MultiDrop asks first if
-it does not. If the card shares its channel with your Wi-Fi and that is on
-another channel than 6, 44 or 149, MultiDrop moves to the same network on one
-of them for the session and back afterwards (`switch_channel = false` under
-`[airdrop]` in the config turns that off).
-
-`owly doctor` says more about your card. An installed
-[omdrop-owl](https://github.com/t4t5/omdrop-owl), which earlier versions of
-MultiDrop used, keeps working.
+If you do, please [tell us](../../../issues/new/choose) how it went, also when it
+just works.
 
 ## Windows
 
-1. Turn AirDrop on in MultiDrop. It looks at your Wi-Fi card and says whether
-   there is a radio for it.
-2. Install [nekodrop](https://github.com/zheznanohana/nekodrop/releases/latest)
-   and read its notes first: it replaces the driver of your Wi-Fi card while
-   its radio runs. Its Start menu entry “restore Windows Wi-Fi” undoes that.
-3. In nekodrop, turn **Allow receiving** off. Otherwise both programs receive
-   and iPhones list this PC twice.
-4. Turn AirDrop on in MultiDrop again. Say **Yes** when Windows asks to let
-   phones connect.
+`MultiDrop-Setup.exe` offers AirDrop when it finds a card that can do it; the
+**Set up** button in MultiDrop's window does the same later. With the portable
+version, run `MultiDrop-AirDrop-Setup.exe` from the
+[download page](../../../releases/latest). Windows asks for permission once.
 
-MultiDrop contains no part of nekodrop. It asks nekodrop's service to switch
-the radio on and off, over the service's local pipe, and nothing else.
-[winawdl](https://github.com/raph559/winawdl) (Realtek RTL8852CE) and
-[mtdrop](https://github.com/jp10b/mtdrop) (MediaTek MT7921) also bring up
-`awdl0`: start their radio yourself, MultiDrop notices and serves AirDrop.
+While AirDrop is on, **this PC has no Wi-Fi** (Ethernet keeps working). The
+card then gets its own driver back and Windows connects again.
 
-No radio for your card? iPhones reach this PC with the free LocalSend app.
+What the setup puts on the PC, and why:
+
+- A **service**, `MultiDropRadio`. It lends the card out and gives it back. It
+  only runs while AirDrop is on, and once when Windows starts, to see whether a
+  crash or a power cut left the card behind. If the service is broken, a
+  scheduled task does the same.
+- A small **driver** for the card. It runs in user mode, so a mistake in it
+  cannot crash Windows, and it is only used while AirDrop is on.
+- A **certificate**, made on your PC, because Windows wants a driver to be
+  signed. The driver is signed with it and the key is deleted right away, so
+  nobody can sign anything else with it, us included.
+
+*Settings → Apps → MultiDrop AirDrop radio* removes all of it.
+
+**Wi-Fi does not come back?** Restart the PC. If that does not help, run this as
+administrator:
+
+```
+"C:\Program Files\MultiDrop Radio\MultiDropRadio.exe" --give-back
+```
+
+and send us the logs from `C:\ProgramData\MultiDrop Radio`. Addresses and names of
+devices are left out of them.
+
+## Linux
+
+The radio is a package of its own, because it is a system service:
+
+- **Debian, Ubuntu:** `sudo apt install multidrop` from our repository brings it
+  along. By hand: `multidrop-radio_*.deb` from the
+  [download page](../../../releases/latest).
+- **Fedora:** `sudo dnf install ./multidrop-radio-*.x86_64.rpm`, same place.
+- **Others:** `packaging/radio-linux/build.sh install` builds and installs it
+  (needs Rust 1.88 or newer).
+
+No password is needed at your own screen. MultiDrop asks first if the normal
+Wi-Fi has to pause. If the card shares its channel with your Wi-Fi and that is
+on another channel than 6, 44 or 149, MultiDrop moves to the same network on one
+of them for the session and back afterwards (`switch_channel = false` under
+`[airdrop]` in the config turns that off).
+
+`owly doctor` says more about your card: the service is
+[Owly](https://github.com/t4t5/owly), built by us. If you have Owly installed
+already, MultiDrop uses that one; an installed
+[omdrop-owl](https://github.com/t4t5/omdrop-owl) keeps working too.
 
 ## On the iPhone
 
@@ -71,3 +99,6 @@ multidrop airdrop on --minutes 30   in the running MultiDrop
 multidrop airdrop off
 multidrop airdrop run               without a running MultiDrop, in the foreground
 ```
+
+Your card is not on the list and you know your way around C? See
+[native/](../native/README.md): a new chip is one more backend there.

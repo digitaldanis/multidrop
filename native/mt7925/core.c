@@ -2,7 +2,7 @@
  * MCU wire fields and DMA descriptor layout derived from openwrt/mt76:
  * Copyright (C) 2020, 2023 MediaTek Inc.
  * DMA layout: Copyright (C) 2016 Felix Fietkau <nbd@nbd.name>.
- * See SOURCES.md for the exact revision and adaptation boundaries.
+ * See README.md for the exact revision and adaptation boundaries.
  */
 #include "core.h"
 

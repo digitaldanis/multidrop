@@ -115,8 +115,8 @@ def _probe() -> Probe:
         probe.url = "" if probe.can_install else RELEASES
         probe.say = (f"The {card.name} in this PC can do AirDrop, but not with Windows' driver. "
                      "MultiDrop brings a small driver of its own for the minutes AirDrop is on. "
-                     "To set it up, Windows asks for permission once. It is new and has been "
-                     "tried on few computers so far.")
+                     "To set it up, Windows asks for permission once. This is new and "
+                     "experimental.")
         return probe
     probe.installed = True
     # On our driver: the service is about to give it back, start() sorts that out.

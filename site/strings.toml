@@ -3,7 +3,8 @@
 # them into one page per language; run it with --readme to refresh README.md.
 #
 # Keep every language truthful to README.md: real AirDrop works on Linux with a
-# supported Wi-Fi card; on Windows iPhones send via LocalSend.
+# supported Wi-Fi card, on Windows only with a few and is experimental; otherwise
+# iPhones send via LocalSend.
 
 [en]
 name = "English"
@@ -28,7 +29,7 @@ features = [
 apt_title = "Ubuntu and Debian"
 faq_title = "Questions"
 faq = [
-  ["Is there AirDrop for Windows?", "Apple's AirDrop radio (AWDL) does not run on Windows Wi-Fi drivers. MultiDrop covers the rest on Windows: iPhones send with the free LocalSend app, Android and Samsung use Quick Share, and you get AirPlay screen mirroring."],
+  ["Is there AirDrop for Windows?", "Windows' own Wi-Fi drivers cannot do it, so MultiDrop brings its own for PCs with a MediaTek MT7921 or MT7925 card (experimental). With any other card iPhones send with the free LocalSend app. Android and Samsung use Quick Share, and you get AirPlay screen mirroring."],
   ["Is there AirDrop for Linux?", "Yes. MultiDrop sends to and receives from iPhones, iPads and Macs with AirDrop on Linux when the Wi-Fi card supports it (for example MediaTek MT7925)."],
   ["How do I send files from an iPhone to a PC without a cable?", "Start MultiDrop on the PC, then send from the free LocalSend app on the iPhone."],
   ["Can I use Quick Share on a PC?", "Yes. MultiDrop appears in the Quick Share menu of Android and Samsung phones on Windows and Linux, without a Google account."],
@@ -60,7 +61,7 @@ features = [
 apt_title = "Ubuntu und Debian"
 faq_title = "Fragen"
 faq = [
-  ["Gibt es AirDrop für Windows?", "Apples AirDrop-Funk (AWDL) läuft nicht mit Windows-WLAN-Treibern. MultiDrop deckt den Rest ab: iPhones senden mit der kostenlosen LocalSend-App, Android und Samsung per Quick Share, dazu kommt AirPlay-Bildschirmspiegelung."],
+  ["Gibt es AirDrop für Windows?", "Die WLAN-Treiber von Windows können es nicht, deshalb bringt MultiDrop für PCs mit MediaTek MT7921 oder MT7925 einen eigenen mit (experimentell). Mit jeder anderen Karte senden iPhones mit der kostenlosen LocalSend-App. Android und Samsung nutzen Quick Share, dazu kommt AirPlay-Bildschirmspiegelung."],
   ["Gibt es AirDrop für Linux?", "Ja. MultiDrop sendet und empfängt unter Linux per AirDrop mit iPhone, iPad und Mac, wenn die WLAN-Karte es unterstützt (zum Beispiel MediaTek MT7925)."],
   ["Wie schicke ich Dateien ohne Kabel vom iPhone auf den PC?", "MultiDrop auf dem PC starten, dann auf dem iPhone aus der kostenlosen LocalSend-App senden."],
   ["Kann ich Quick Share am PC nutzen?", "Ja. MultiDrop erscheint unter Windows und Linux im Quick-Share-Menü von Android- und Samsung-Handys, ohne Google-Konto."],

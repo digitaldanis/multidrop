@@ -2,7 +2,7 @@
  * Copyright (C) 2020, 2023 MediaTek Inc.
  * Register sequences adapted from mt76 mt792x_core.c, mt792x_dma.c and
  * mt7925/pci.c. Bounded error propagation, polling-only MCU rings and lifecycle
- * state are Windows port additions. See SOURCES.md for the pinned revision.
+ * state are Windows port additions. See README.md for the pinned revision.
  */
 #include "chip_control.h"
 

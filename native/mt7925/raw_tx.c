@@ -2,7 +2,7 @@
  * Copyright (C) 2023 MediaTek Inc.
  * Wire layout from mt7925/pci_mac.c, mac.c and mt76_connac_mac.c.
  * Fixed pools, atomic notification validation and two-fence lifetime are port
- * additions. See SOURCES.md for the pinned upstream revision.
+ * additions. See README.md for the pinned upstream revision.
  */
 #include "raw_tx.h"
 static uint32_t get16(const uint8_t *p) {return (uint32_t)p[0]|(uint32_t)p[1]<<8;}

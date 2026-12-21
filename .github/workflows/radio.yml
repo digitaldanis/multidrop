@@ -3,8 +3,6 @@ name: radio
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: [feat/own-radio]
 
 permissions:
   contents: read
