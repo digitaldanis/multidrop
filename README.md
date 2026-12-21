@@ -53,7 +53,9 @@ matter which phone is in front of you: send a file, it arrives.
 | **AirPlay audio** | ✅⁴ | ✅ | Apple TV, HomePod, Sonos, AirPlay speakers |
 
 <sub>¹ Windows Wi-Fi drivers cannot speak Apple's AWDL radio, so iPhones send
-to and receive from Windows with the free LocalSend app.
+to and receive from Windows with the free LocalSend app. Experimental: real
+AirDrop on two built-in Wi-Fi cards with a separate radio program, see
+[AirDrop on Windows](docs/WINDOWS-AIRDROP.md).
 ² needs a supported Wi-Fi card, see [AirDrop on Linux](#airdrop-on-linux).
 ³ with MultiDrop-Setup.exe; the portable MultiDrop.exe has no mirroring.
 ⁴ receivers that accept AirPlay 1 streams without a password; others are
@@ -153,6 +155,11 @@ covers everything else on Windows: iPhones send to the PC with the free
 LocalSend app, the PC sends to iPhones with LocalSend or – where Safari allows
 it – the browser download, and Android and Samsung phones use their built-in
 Quick Share. On top you get AirPlay screen mirroring and audio.
+
+Experimental: on two built-in Wi-Fi cards (Realtek RTL8852CE, MediaTek
+MT7921) a separate radio program can take over the card, and MultiDrop then
+serves real AirDrop on it. Not yet tried end to end, see
+[AirDrop on Windows](docs/WINDOWS-AIRDROP.md).
 </details>
 
 <details>
