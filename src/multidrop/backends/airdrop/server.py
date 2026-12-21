@@ -1,8 +1,9 @@
 """AirDrop receiver: HTTPS POST /Discover, /Ask, /Upload (port 8771 on awdl0).
 
 Follows opendrop and omdrop (airdrop-serve.py, MIT): plists in binary
-format, /Ask is held open until the user decides (200 = accept, 403 =
-decline), a links-only Ask is the whole transfer, /Upload carries a
+format, /Ask is held open until the user decides (200 = accept, 401 =
+decline: iOS 26.5 shows "Declined" for 401 but stays on "Waiting" for 403,
+mtdrop docs/FINDINGS.md F-025/F-026), a links-only Ask is the whole transfer, /Upload carries a
 gzip/DVZip-compressed cpio archive (archive.py). Only "Everyone" mode: there
 is no Apple identity, so "Contacts Only" senders never see us.
 
@@ -36,6 +37,7 @@ log = logging.getLogger(__name__)
 ACCEPT_VALID = 600            # seconds between accepted /Ask and /Upload
 MAX_PLIST = 1 << 20
 MIN_FREE = 512 * 1024 * 1024  # keep this much disk space free
+DECLINED = 401                # /Ask answer when the user declines (see above)
 # /Upload: iPhones may never send the body's last (zero-length) chunk after a
 # video or Live Photo. After END_WAIT seconds without data the body received
 # so far is checked; a whole archive is taken. Without any data for
@@ -149,7 +151,7 @@ class AirDropServer:
             accepted = await self._consent(request, offer)
         if not accepted:
             self.on_event("rejected", {"from": sender})
-            return web.Response(status=403)
+            return web.Response(status=DECLINED)
         if not files:                        # links: the Ask is the transfer
             for u in links:
                 self.on_event("message", {"from": sender, "text": u, "kind": "url"})
