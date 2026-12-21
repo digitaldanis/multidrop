@@ -15,6 +15,9 @@
 param([switch]$Stop, [switch]$Install, [switch]$Uninstall)
 
 $ErrorActionPreference = "Stop"
+# Windows' own modules only: with those of PowerShell 7 in the path some of
+# them do not load, and nothing of a user's belongs into this.
+$env:PSModulePath = Join-Path $PSHOME "Modules"
 $Service = "MultiDropRadio"
 $Subject = "CN=MultiDrop AirDrop radio (made on this computer)"
 $Data = Join-Path $env:ProgramData "MultiDrop Radio"
