@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 SECONDS = (30, 3900)
-ADAPTER_TIMEOUT = 30.0          # radio firmware, AWDL daemon, network adapter
+ADAPTER_TIMEOUT = 45.0          # memory, radio firmware, AWDL daemon, network adapter
 WATCHDOG_GRACE = 300            # for the start and for giving the card back
 RADIO_MARGIN = 60               # the radio stops by itself, should we fail to stop it
 POLL = 0.5

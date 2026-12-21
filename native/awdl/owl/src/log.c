@@ -117,6 +117,7 @@ int log_log(int level, const char *file, int line, const char *fmt, ...) {
 		vfprintf(stderr, fmt, args);
 		va_end(args);
 		fprintf(stderr, "\n");
+		fflush(stderr); /* MultiDrop, 2026-12-21: MinGW buffers it when it is a file */
 	}
 
 	/* Log to file */

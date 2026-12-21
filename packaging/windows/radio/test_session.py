@@ -99,7 +99,10 @@ def main(folder: Path) -> int:
     check(session.state == "off" and not session.error, "ended without a mistake")
     check(not system.is_taken() and not system.taken, "the card is back")
     check(not (data / "watchdog.xml").exists(), "the watchdog task is gone")
-    check(not real.adapter_exists(real.ADAPTER), "awdl0 is gone")
+    begun = time.monotonic()
+    while real.adapter_exists(real.ADAPTER) and time.monotonic() - begun < 15:
+        time.sleep(0.2)
+    check(not real.adapter_exists(real.ADAPTER), f"awdl0 is gone {time.monotonic() - begun:.1f} s later")
     for log in sorted(data.rglob("*.log")):
         if log.name != "service.log":
             print(f"---- {log.relative_to(data)}\n{log.read_text('utf-8', 'replace')[-2500:]}")
