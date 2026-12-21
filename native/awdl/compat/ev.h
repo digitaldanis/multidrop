@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The subset of libev that OWL's core.c uses, implemented in win/ev_win.c on
- * Windows wait handles and one high-resolution timer. */
+/* The subset of libev that OWL's core.c uses: io/win/ev.c on Windows wait
+ * handles and one high-resolution timer, io/unix/ev.c on ppoll(). */
 #pragma once
 
 #define EV_READ 0x01
@@ -41,7 +41,7 @@ typedef struct ev_signal {
 #define EV_DEFAULT ev_default_loop()
 struct ev_loop *ev_default_loop(void);
 
-/* Runs until ev_win_stop() or Ctrl+C. */
+/* Runs until ev_stop(), Ctrl+C or SIGTERM. */
 void ev_run(struct ev_loop *loop, int flags);
 /* Queues the watcher's callback to run on the next loop iteration. */
 void ev_feed_event(struct ev_loop *loop, void *watcher, int revents);
@@ -77,9 +77,10 @@ void ev_io_start(struct ev_loop *loop, ev_io *io);
 		(w)->cb = (callback);                                                              \
 		(w)->signum = (signum_);                                                           \
 	} while (0)
-/* Signals are never delivered on Windows; this only records the watcher. */
+/* Signals are not delivered; this only records the watcher. */
 void ev_signal_start(struct ev_loop *loop, ev_signal *signal);
 
-/* Windows side: an ev_io "file descriptor" stands for a waitable handle. */
-int ev_win_fd_for_handle(void *handle);
-void ev_win_stop(struct ev_loop *loop);
+/* Windows only: an ev_io "file descriptor" stands for a waitable handle. */
+int ev_fd_for_handle(void *handle);
+/* From any thread. */
+void ev_stop(struct ev_loop *loop);

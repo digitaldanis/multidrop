@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The libpcap surface OWL's core.c uses, served by the radio daemon link in
- * win/io_win.c instead of a capture device. */
+/* The libpcap surface OWL's core.c uses, served by the connection to the
+ * radio in io/io.c instead of a capture device. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h> /* core.c uses it without including it */
 #include <sys/time.h>
 
 #define DLT_IEEE802_11_RADIO 127
@@ -23,7 +24,7 @@ typedef void (*pcap_handler)(unsigned char *user, const struct pcap_pkthdr *hdr,
 int pcap_dispatch(pcap_t *handle, int count, pcap_handler callback, unsigned char *user);
 
 /* Frame dumps to a capture file are not implemented. core.c only reaches
- * these when a dump file is configured, which the Windows daemon never does. */
+ * these when a dump file is configured, which this daemon never does. */
 static inline pcap_t *pcap_open_dead(int linktype, int snaplen) {
 	(void) linktype;
 	(void) snaplen;

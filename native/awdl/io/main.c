@@ -1,29 +1,35 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* AWDL daemon for Windows: OWL's protocol core (jedbillyb/owl), driven by `radiod serve`.
- * Usage: awdld [-c 6|44|149] [-S verbatim|rotate|pin|widen|intersect] [-W n] [-w s] [-f] [-n] [-r] [-s 1|2] [-l]
- *              [-j us] [-v] [-v].
- * -c: the channel the radio server was started on (checked). -S / -W: channel sequence strategy and how many
- * empty slots widen may fill (as jedbillyb/owl daemon/owl.c; default verbatim). -w: seconds to wait for the
- * radio server, 60 unless told. -f: keep OWL's RSSI filter (off by default: the radio's RSSI scale is not
- * calibrated). -n: no host adapter. -r: no device identities in the log. -s: spatial streams to announce, 2
- * unless told. -l: announce the long guard interval only. -j: microseconds to wait for the next TCP segment of a
- * burst before the joined ones go to the host, 400 unless told and 0 for no joining.
+/* multidrop-awdl: the AWDL daemon. OWL's protocol core
+ * (jedbillyb/owl), driven by multidrop-radio.
  *
- * Origin: raph559/winawdl awdl/win/main.c @ 0db7031 (GPL-3.0-or-later). Changed for mtdrop: -S/-W/-w/-f, radio
- * client statistics in the status line, messages name `radiod serve`. */
+ * From raph559/winawdl, awdl/win/main.c @ 0db7031, as changed in mtdrop
+ * (channel strategies, waiting for the radio, radio figures in the status
+ * line); both GPL-3.0-or-later. Changed for MultiDrop: names of the pipe and
+ * of the adapter. */
 #include <getopt.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
 #include <windows.h>
+/* The radio client's reader thread logs too. */
+static SRWLOCK redactor_lock = SRWLOCK_INIT;
+#define LOCK_REDACTOR() AcquireSRWLockExclusive(&redactor_lock)
+#define UNLOCK_REDACTOR() ReleaseSRWLockExclusive(&redactor_lock)
+#else
+#define LOCK_REDACTOR() (void) 0
+#define UNLOCK_REDACTOR() (void) 0
+#endif
 
 #include "core.h"
 #include "frame_fixup.h"
 #include "host_if.h"
+#include "internal.h"
 #include "log.h"
 #include "radio_client.h"
 #include "redact.h"
-#include "win_internal.h"
 
 #define STATUS_PERIOD_S 2.0
 #define DEFAULT_CHANNEL 44
@@ -31,11 +37,25 @@
 /* Longer than most gaps between the frames of one aggregate, measured. */
 #define DEFAULT_JOIN_WAIT_US 400
 
+static const char usage[] =
+	"usage: %s [options]\n"
+	"  -c 6|44|149   the channel the radio was started on (default 44)\n"
+	"  -S <name>     channel sequence: verbatim, rotate, pin, widen, intersect\n"
+	"  -W <n>        how many empty slots 'widen' may fill\n"
+	"  -w <s>        wait this long for the radio (default 60)\n"
+	"  -p <pipe>     where the radio serves\n"
+	"  -i <name>     name of the network adapter (default " HOST_IF_NAME ")\n"
+	"  -n            no network adapter\n"
+	"  -f            ignore weak peers (the radio's signal figures are not calibrated)\n"
+	"  -s 1|2        spatial streams to announce (default 2)\n"
+	"  -l            announce the long guard interval only\n"
+	"  -j <us>       wait this long for a burst's next TCP segment, 0 = pass each on (default 400)\n"
+	"  -r            no device addresses or names in the log\n"
+	"  -v            log more, twice for everything\n";
+
 static int shown_level = LOG_INFO;
 static int redact_log;
 static struct redactor redactor;
-/* The radio client's reader thread logs too. */
-static SRWLOCK redactor_lock = SRWLOCK_INIT;
 
 int __real_log_log(int level, const char *file, int line, const char *fmt, ...);
 
@@ -61,9 +81,9 @@ int __wrap_log_log(int level, const char *file, int line, const char *fmt, ...) 
 
 	/* Redacting never doubles a line's length. */
 	char shown[2 * sizeof(text)];
-	AcquireSRWLockExclusive(&redactor_lock);
+	LOCK_REDACTOR();
 	redact_line(&redactor, text, shown, sizeof(shown));
-	ReleaseSRWLockExclusive(&redactor_lock);
+	UNLOCK_REDACTOR();
 	return __real_log_log(level, file, line, "%s", shown);
 }
 
@@ -119,13 +139,13 @@ static void print_status(struct ev_loop *loop, ev_timer *timer, int revents) {
 	char tree[256] = "";
 	char joined[48] = "";
 	awdl_election_tree_print(&state->awdl_state.election, tree, sizeof(tree));
-	if (winawdl_segments_joined())
-		snprintf(joined, sizeof(joined), " (%llu joined)", winawdl_segments_joined());
+	if (host_segments_joined())
+		snprintf(joined, sizeof(joined), " (%llu joined)", host_segments_joined());
 	struct radio_client_stats radio;
 	unsigned long long delay_n;
 	long long delay_mean, delay_min, delay_max;
-	radio_client_get_stats(winawdl_radio(), &radio);
-	mtdrop_rx_delay_take(&delay_n, &delay_mean, &delay_min, &delay_max);
+	radio_client_get_stats(radio_connection(), &radio);
+	rx_delay_take(&delay_n, &delay_mean, &delay_min, &delay_max);
 	/* The sync tree stays last: redact.c hides everything up to the line's last bracket after an address
 	 * unless that bracket holds the tree's "(met N, ctr N)". */
 	log_info("radio: rx %llu (dropped %llu, delay us min %lld mean %lld max %lld over %llu), tx acked %llu, "
@@ -134,7 +154,7 @@ static void print_status(struct ev_loop *loop, ev_timer *timer, int revents) {
 		 "%llu ms; host empty %llu) | sync tree %s",
 		 radio.rx_frames, radio.rx_dropped, delay_min, delay_mean, delay_max, delay_n, radio.tx_acked,
 		 radio.tx_not_acked, radio.tx_refused,
-		 radio_client_channel(winawdl_radio()), radio.channel_switches, radio.channel_failures,
+		 radio_client_channel(radio_connection()), radio.channel_switches, radio.channel_failures,
 		 awdl_peers_length(state->awdl_state.peers.peers), stats->rx_action, stats->rx_data,
 		 joined, stats->tx_action, stats->tx_data, (unsigned long long) stats->tx_data_unicast,
 		 (unsigned long long) stats->tx_unicast_deferred, (unsigned long long) (stats->tx_unicast_deferred_us / 1000),
@@ -152,8 +172,8 @@ int main(int argc, char *argv[]) {
 	int filter_rssi = 0;
 	enum awdl_chanseq_strategy strategy = AWDL_CHANSEQ_VERBATIM;
 	int widen_max = 4;
-	winawdl_join_segments(DEFAULT_JOIN_WAIT_US);
-	while ((option = getopt(argc, argv, "c:S:W:w:fnrs:lj:v")) != -1) {
+	host_join_segments(DEFAULT_JOIN_WAIT_US);
+	while ((option = getopt(argc, argv, "c:S:W:w:p:i:fnrs:lj:v")) != -1) {
 		if (option == 'c') {
 			channel = atoi(optarg);
 		} else if (option == 'S') {
@@ -184,9 +204,13 @@ int main(int argc, char *argv[]) {
 				fprintf(stderr, "-w must be 1..600\n");
 				return EXIT_FAILURE;
 			}
-			mtdrop_radio_connect_timeout((unsigned) seconds * 1000u);
+			radio_connect_timeout((unsigned) seconds * 1000u);
 		} else if (option == 'f') {
 			filter_rssi = 1;
+		} else if (option == 'p') {
+			radio_pipe_name(optarg);
+		} else if (option == 'i') {
+			host_name = optarg;
 		} else if (option == 'n') {
 			host_name = "";
 		} else if (option == 'r') {
@@ -196,15 +220,12 @@ int main(int argc, char *argv[]) {
 		} else if (option == 'l') {
 			short_guard_interval = 0;
 		} else if (option == 'j') {
-			winawdl_join_segments(atoi(optarg));
+			host_join_segments(atoi(optarg));
 		} else if (option == 'v') {
 			if (log_level < LOG_TRACE)
 				log_level++;
 		} else {
-			fprintf(stderr,
-				"usage: %s [-c 6|44|149] [-S verbatim|rotate|pin|widen|intersect] [-W n] "
-				"[-w s] [-f] [-n] [-r] [-s 1|2] [-l] [-j us] [-v] [-v]\n",
-				argv[0]);
+			fprintf(stderr, usage, argv[0]);
 			return EXIT_FAILURE;
 		}
 	}
@@ -219,17 +240,17 @@ int main(int argc, char *argv[]) {
 
 	static struct daemon_state state;
 	if (awdl_init(&state, "radio", host_name, chan, NULL) < 0) {
-		log_error("could not initialize: is `radiod serve` running?");
+		log_error("could not start: is multidrop-radio running?");
 		return EXIT_FAILURE;
 	}
-	if (radio_client_channel(winawdl_radio()) != channel) {
+	if (radio_client_channel(radio_connection()) != channel) {
 		log_error("the radio server is on channel %d, not %d",
-			  radio_client_channel(winawdl_radio()), channel);
+			  radio_client_channel(radio_connection()), channel);
 		awdl_free(&state);
 		return EXIT_FAILURE;
 	}
 	frame_fixup_announce(streams == 2, short_guard_interval,
-			     radio_client_width_mhz(winawdl_radio()));
+			     radio_client_width_mhz(radio_connection()));
 	/* The radio's RSSI scale is not calibrated, so peers are not gated on it unless -f. */
 	state.awdl_state.filter_rssi = filter_rssi;
 	state.awdl_state.channel.strategy = strategy;

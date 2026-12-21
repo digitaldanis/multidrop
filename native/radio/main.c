@@ -18,12 +18,6 @@
 #include "radio_link.h"
 #include "serve.h"
 
-#ifdef _WIN32
-#define DEFAULT_NAME RL_PIPE_NAME
-#else
-#define DEFAULT_NAME "/run/multidrop-radio.sock"
-#endif
-
 static const struct radio_backend *const backends[] = {&backend_mt7921, &backend_mt7925, &backend_loopback};
 #define BACKENDS (sizeof(backends) / sizeof(backends[0]))
 
@@ -133,7 +127,7 @@ int main(int argc, char **argv) {
     struct radio_setup setup;
     struct serve_options options = {600, 60, 0, 0};
     const struct radio_backend *radio = NULL;
-    const char *patch = NULL, *ram = NULL, *name = DEFAULT_NAME, *device = NULL;
+    const char *patch = NULL, *ram = NULL, *name = RL_PIPE_NAME, *device = NULL;
     uint8_t *patch_data = NULL, *ram_data = NULL;
     struct machine *machine = NULL;
     struct link *link = NULL;

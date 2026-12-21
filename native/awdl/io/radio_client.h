@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Client end of `radiod serve` (driver/radiod/radio_link.h, docs/adr/0003-awdld-on-windows.md).
- * Function names follow raph559/winawdl awdl/win/radio_client.h @ 0db7031 so that the Windows I/O layer adapted
- * from it changes little; the implementation is ours and speaks our radio link.
+/* The daemon's end of the connection to multidrop-radio (link/radio_link.h).
  *
- * A reader thread queues received frames (radiotap + 802.11, as OWL's pcap callback expects), handles TX
- * statuses, channel answers and BYE, and sends a heartbeat when the event loop has been quiet for a second.
- * Everything else is called from the event loop. */
+ * Received frames come as radiotap + 802.11, as OWL's pcap callback expects.
+ * On Windows a reader thread queues them, handles answers and BYE, and says
+ * something when the event loop has been quiet for a second; on Linux all of
+ * that happens in radio_client_pop. The rest is called from the event loop.
+ *
+ * From mtdrop (GPL-3.0-or-later), names after winawdl's radio client. */
 #pragma once
 #include <stdint.h>
 
@@ -22,11 +23,11 @@ struct radio_client_stats {
 
 /* NULL when no radio server answers within 'timeout_ms' or it speaks another version. 'on_disconnect' runs on
  * the reader thread when the server goes away or says BYE. */
-struct radio_client *radio_client_open(void (*on_disconnect)(void), unsigned timeout_ms);
+struct radio_client *radio_client_open(const char *pipe, void (*on_disconnect)(void), unsigned timeout_ms);
 void radio_client_close(struct radio_client *client);
 
-/* Signalled whenever a frame is queued. A HANDLE, typed void* to keep windows.h out of this header. */
-void *radio_client_rx_event(const struct radio_client *client);
+/* For the event loop: readable whenever there is a frame. */
+int radio_client_fd(const struct radio_client *client);
 /* The channel the radio is on (updated by the server's answers to set_channel). */
 uint8_t radio_client_channel(const struct radio_client *client);
 /* How wide a channel the radio receives on, in MHz. */
@@ -47,5 +48,5 @@ int radio_client_set_channel(struct radio_client *client, uint8_t channel);
 int radio_client_set_bssid_filter(struct radio_client *client, const uint8_t bssid[6]);
 
 void radio_client_get_stats(struct radio_client *client, struct radio_client_stats *out);
-/* Frames sent to radiod whose TX status has not come back yet (queued there or in the firmware). */
+/* Frames sent to the radio whose TX status has not come back yet (queued there or in the firmware). */
 unsigned radio_client_in_flight(struct radio_client *client);

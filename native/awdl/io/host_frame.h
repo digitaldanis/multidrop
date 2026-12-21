@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* OWL's core exchanges Ethernet frames with the host, while the Windows
+/* OWL's core exchanges Ethernet frames with the host, while the
  * adapter carries bare IPv6 packets. These convert between the two. */
 #pragma once
 #include <stdint.h>

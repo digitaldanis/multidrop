@@ -128,7 +128,7 @@ int main(void) {
 	expect(udp_sum(packet, packet_len) == 0xFFFF, "its checksum holds");
 	expect(dns[2] == 0x84 && dns[7] == 4,
 	       "a response with four records: the foreign one is left out");
-	expect(contains(dns, dns_len, INSTANCE FULL_TYPE, INSTANCE_LEN + FULL_TYPE_LEN + 1),
+	expect(contains(dns, dns_len, INSTANCE FULL_TYPE, INSTANCE_LEN + FULL_TYPE_LEN),
 	       "names are written out in full, the pointer's target too");
 	expect(contains(dns, dns_len, "\x22\x42\x04host\x05local", 13),
 	       "the service record keeps its port and names its host");

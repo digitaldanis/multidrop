@@ -29,7 +29,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef _WIN32
 #define RL_PIPE_NAME "\\\\.\\pipe\\multidrop-radio"
+#else
+#define RL_PIPE_NAME "/run/multidrop-radio.sock"
+#endif
 #define RL_VERSION 1u
 #define RL_HEADER_SIZE 8u
 #define RL_MAX_PAYLOAD 4096u

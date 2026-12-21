@@ -48,7 +48,7 @@ static uint64_t seconds_to_us(double seconds) {
 
 static BOOL WINAPI on_console_ctrl(DWORD type) {
 	(void) type;
-	ev_win_stop(&default_loop);
+	ev_stop(&default_loop);
 	return TRUE;
 }
 
@@ -64,12 +64,12 @@ struct ev_loop *ev_default_loop(void) {
 	return loop;
 }
 
-void ev_win_stop(struct ev_loop *loop) {
+void ev_stop(struct ev_loop *loop) {
 	InterlockedExchange(&loop->stop, 1);
 	SetEvent(loop->stop_event);
 }
 
-int ev_win_fd_for_handle(void *handle) {
+int ev_fd_for_handle(void *handle) {
 	struct ev_loop *loop = ev_default_loop();
 	if (loop->fd_count == MAX_IOS)
 		return -1;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Origin: raph559/winawdl awdl/win/host_if.c @ 0db7031 (GPL-3.0-or-later). Changed for mtdrop: tunnel type and adapter GUID. */
-#include "host_if.h"
+/* Origin: raph559/winawdl awdl/win/host_if.c @ 0db7031 (GPL-3.0-or-later). 
+ * Changed for MultiDrop: adapter name, tunnel type and GUID. */
+#include "../host_if.h"
 
 #include <winsock2.h>
 
@@ -9,12 +10,12 @@
 #include <ws2tcpip.h>
 
 #include <iphlpapi.h>
+#include <ev.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define ADAPTER_NAME L"" HOST_IF_NAME
-#define TUNNEL_TYPE L"mtdrop"
+#define TUNNEL_TYPE L"MultiDrop"
 #define RING_BYTES 0x400000
 /* OWL's limit: leaves room for the AWDL and 802.11 headers in one frame. */
 #define HOST_MTU 1450
@@ -22,10 +23,10 @@
 #define STACK_WAIT_MS 3000
 #define STACK_POLL_MS 50
 
-/* Fixed, so Windows sees the same network on every run, not a new one. mtdrop's own GUID (winawdl's differs),
- * so both projects can be installed side by side. */
+/* Fixed for the usual name, so Windows sees the same network on every run,
+ * not a new one. */
 static const GUID adapter_guid = {
-	0x3ddcc3cd, 0x1404, 0x4874, {0xa1, 0xfd, 0xd7, 0x43, 0x15, 0x95, 0x82, 0xd0}};
+	0x3b6f0c52, 0x8d1e, 0x4c0b, {0x9a, 0x47, 0x51, 0x2e, 0xb8, 0x60, 0xd3, 0x7c}};
 
 /* The part of Wintun 0.14's wintun.h used here. The DLL is loaded at run time
  * so the daemon still starts, without a host interface, when it is absent. */
@@ -143,7 +144,8 @@ static struct host_if *fail(struct host_if *host, char *error, size_t error_len,
 	return NULL;
 }
 
-struct host_if *host_if_open(const uint8_t address[16], char *error, size_t error_len) {
+struct host_if *host_if_open(const char *name, const uint8_t address[16], char *error, size_t error_len) {
+	wchar_t wide[64];
 	struct host_if *host = calloc(1, sizeof(*host));
 	if (!host)
 		return fail(host, error, error_len, "out of memory", ERROR_OUTOFMEMORY);
@@ -153,7 +155,10 @@ struct host_if *host_if_open(const uint8_t address[16], char *error, size_t erro
 	if (!host->dll)
 		return fail(host, error, error_len, "no usable wintun.dll beside the executable",
 			    GetLastError());
-	host->adapter = host->api.CreateAdapter(ADAPTER_NAME, TUNNEL_TYPE, &adapter_guid);
+	if (!MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, 64))
+		return fail(host, error, error_len, "unusable adapter name", GetLastError());
+	host->adapter = host->api.CreateAdapter(wide, TUNNEL_TYPE,
+						strcmp(name, HOST_IF_NAME) ? NULL : &adapter_guid);
 	if (!host->adapter)
 		return fail(host, error, error_len,
 			    "cannot create the adapter; Administrator rights are needed",
@@ -189,8 +194,8 @@ void host_if_close(struct host_if *host) {
 	free(host);
 }
 
-void *host_if_read_event(const struct host_if *host) {
-	return host->api.GetReadWaitEvent(host->session);
+int host_if_fd(const struct host_if *host) {
+	return ev_fd_for_handle(host->api.GetReadWaitEvent(host->session));
 }
 
 unsigned long host_if_index(const struct host_if *host) {

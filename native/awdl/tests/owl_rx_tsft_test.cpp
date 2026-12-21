@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* mtdrop: OWL dates received AWDL frames with radiod's radiotap TSFT (host QPC microseconds at which the frame left
+/* mtdrop: OWL dates received AWDL frames with the radio's radiotap TSFT (host QPC microseconds at which the frame left
  * the RX ring) instead of the time it gets round to processing them (owl/src/rx.c, OWL_RADIOTAP_TSFT_IS_HOST_CLOCK,
- * docs/FINDINGS.md F-022). Built into owl_tests, against the same OWL library as the daemon. */
+ * mtdrop's docs/FINDINGS.md, F-022). Built into owl_tests, against the same OWL library as the daemon. */
 
 extern "C" {
 #include "peers.h"
@@ -19,7 +19,7 @@ namespace {
 const struct ether_addr self = {{0x02, 0x11, 0x22, 0x33, 0x44, 0x55}};
 const struct ether_addr peer_addr = {{0x06, 0x66, 0x77, 0x88, 0x99, 0xaa}};
 
-/* radiotap as radiod builds it (driver/radiod/radio_link.c): TSFT, FLAGS (no FCS); then an AWDL PSF without TLVs. */
+/* radiotap as the radio builds it (native/link/radio_link.c): TSFT, FLAGS (no FCS); then an AWDL PSF without TLVs. */
 std::vector<uint8_t> psf(bool with_tsft, uint64_t tsft) {
 	std::vector<uint8_t> f;
 	if (with_tsft) {

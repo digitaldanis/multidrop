@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Client end of `radiod serve`: see radio_client.h. */
-#include "radio_client.h"
+/* See ../radio_client.h. From mtdrop (GPL-3.0-or-later). */
+#include "../radio_client.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #include <stdlib.h>
 #include <string.h>
+
+#include <ev.h>
 
 #include "log.h"
 #include "radio_link.h"
@@ -238,7 +240,7 @@ static int read_hello(struct radio_client *c) {
 	return 0;
 }
 
-struct radio_client *radio_client_open(void (*on_disconnect)(void), unsigned timeout_ms) {
+struct radio_client *radio_client_open(const char *pipe, void (*on_disconnect)(void), unsigned timeout_ms) {
 	struct radio_client *c = calloc(1, sizeof(*c));
 	ULONGLONG until = GetTickCount64() + timeout_ms;
 	DWORD mode = PIPE_READMODE_MESSAGE;
@@ -258,12 +260,12 @@ struct radio_client *radio_client_open(void (*on_disconnect)(void), unsigned tim
 		return NULL;
 	}
 	for (;;) {
-		c->pipe = CreateFileA(RL_PIPE_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
-				      FILE_FLAG_OVERLAPPED, NULL);
+		c->pipe = CreateFileA(pipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+				      FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
 		if (c->pipe != INVALID_HANDLE_VALUE)
 			break;
 		if (GetTickCount64() >= until) {
-			log_error("no radio server on %s (error %lu)", RL_PIPE_NAME, GetLastError());
+			log_error("no radio server on %s (error %lu)", pipe, GetLastError());
 			free_client(c);
 			return NULL;
 		}
@@ -299,8 +301,8 @@ void radio_client_close(struct radio_client *c) {
 	free_client(c);
 }
 
-void *radio_client_rx_event(const struct radio_client *c) {
-	return c->rx_event;
+int radio_client_fd(const struct radio_client *c) {
+	return ev_fd_for_handle(c->rx_event);
 }
 
 uint8_t radio_client_channel(const struct radio_client *c) {
@@ -340,7 +342,7 @@ int radio_client_has_frame(struct radio_client *c) {
 	return has;
 }
 
-/* QPC microseconds: the same clock radiod stamps frames with. */
+/* QPC microseconds: the same clock the radio stamps frames with. */
 static uint64_t qpc_us(void) {
 	static LARGE_INTEGER f;
 	LARGE_INTEGER t;
@@ -353,8 +355,8 @@ static uint64_t qpc_us(void) {
 
 int radio_client_tx(struct radio_client *c, const uint8_t *buf, uint32_t len) {
 	uint8_t cookie[4];
-	/* The cookie is the low 32 bits of the QPC time of this call, so radiod can tell how long the frame took
-	 * through the pipe (M5.4b). radiod only echoes it. */
+	/* The cookie is the low 32 bits of the QPC time of this call, so the radio can tell how long the frame took
+	 * through the pipe. the radio only echoes it. */
 	uint32_t id = (uint32_t) qpc_us();
 	cookie[0] = (uint8_t) id;
 	cookie[1] = (uint8_t) (id >> 8);

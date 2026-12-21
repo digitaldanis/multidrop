@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "../backend.h"
-#include "../radio_link.h"
+#include "radio_link.h"
 
 static int checks, failures;
 #define CHECK(x) do { checks++; if (!(x)) { failures++; printf("line %d: %s\n", __LINE__, #x); } } while (0)

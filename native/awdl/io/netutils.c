@@ -1,20 +1,23 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Windows replacement for OWL's daemon/netutils.c: the radio server owns the
- * card, so what nl80211 did is a pipe message or nothing.
+/* In place of OWL's daemon/netutils.c: the radio owns the card, so what
+ * nl80211 did is a message to it or nothing.
  *
- * Origin: raph559/winawdl awdl/win/netutils_win.c @ 0db7031 (GPL-3.0-or-later). Changed for mtdrop: our radio
- * link; set_channel_fd / set_channel_drain of the jedbillyb/owl core (the answer arrives on the reader thread). */
+ * From raph559/winawdl, awdl/win/netutils_win.c @ 0db7031, as changed in mtdrop;
+ * both GPL-3.0-or-later. Changed for MultiDrop: runs on Linux as well. */
 #include "netutils.h"
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-
+#else
+#include <unistd.h>
+#endif
 #include <errno.h>
 #include <string.h>
 
+#include "internal.h"
 #include "log.h"
 #include "radio_client.h"
-#include "win_internal.h"
 
 int netutils_init() {
 	return 0;
@@ -38,13 +41,13 @@ int is_channel_available(int ifindex, int channel, bool *is_available) {
 int set_channel(int ifindex, int channel) {
 	(void) ifindex;
 	uint8_t number = (uint8_t) channel;
-	struct radio_client *radio = winawdl_radio();
+	struct radio_client *radio = radio_connection();
 	if (!radio)
 		return -ENODEV;
 	return radio_client_set_channel(radio, number) < 0 ? -EIO : 0;
 }
 
-/* The radio server answers on the pipe, read by the radio client's thread: nothing for the loop to poll. */
+/* The answer arrives with the frames: nothing more for the loop to poll. */
 int set_channel_fd(void) {
 	return -1;
 }
@@ -69,11 +72,15 @@ int link_ether_addr_get(const char *ifname, struct ether_addr *addr) {
 }
 
 int get_hostname(char *name, size_t len) {
+#ifdef _WIN32
 	DWORD size = (DWORD) len;
 	return GetComputerNameA(name, &size) ? 0 : -EIO;
+#else
+	return gethostname(name, len) ? -EIO : 0;
+#endif
 }
 
-/* The host adapter carries bare IP packets, so Windows never resolves a
+/* The host adapter carries bare IP packets, so nobody ever resolves a
  * neighbor on it: peer MACs are read back out of the destination address. */
 int neighbor_add(int ifindex, const struct ether_addr *eth, const struct in6_addr *in6) {
 	(void) ifindex;
