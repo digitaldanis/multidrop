@@ -36,6 +36,12 @@ log = logging.getLogger(__name__)
 ACCEPT_VALID = 600            # seconds between accepted /Ask and /Upload
 MAX_PLIST = 1 << 20
 MIN_FREE = 512 * 1024 * 1024  # keep this much disk space free
+# /Upload: iPhones may never send the body's last (zero-length) chunk after a
+# video or Live Photo. After END_WAIT seconds without data the body received
+# so far is checked; a whole archive is taken. Without any data for
+# READ_IDLE seconds the upload fails. Both as in winawdl's transfer.py.
+END_WAIT = 2.0
+READ_IDLE = 30.0
 # No codecs advertised: senders convert to JPEG/H.264 instead of HEIC/HEVC.
 MEDIA_CAPABILITIES = json.dumps({"Version": 1}).encode()
 
@@ -186,7 +192,29 @@ class AirDropServer:
         loop = asyncio.get_running_loop()
         with tempfile.TemporaryFile(dir=self.download_dir) as raw:
             received = 0
-            async for chunk in request.content.iter_chunked(1 << 20):
+            idle = 0.0              # seconds without data
+            checked = -1            # `received` at the last completeness check
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(request.content.readany(), END_WAIT)
+                except TimeoutError:
+                    idle += END_WAIT
+                    if received and received != checked:
+                        checked = received
+                        if await asyncio.to_thread(archive.is_complete, raw, limit):
+                            log.info("AirDrop upload from %s: whole archive after %d bytes, "
+                                     "without the end of the body", sender, received)
+                            break
+                    if idle >= READ_IDLE:
+                        log.warning("AirDrop upload from %s stalled after %d bytes", sender,
+                                    received)
+                        self.on_event("failed", {"from": sender, "error":
+                                                 f"upload stalled after {received} bytes"})
+                        return web.Response(status=408)
+                    continue
+                if not chunk:       # the end of the body
+                    break
+                idle = 0.0
                 received += len(chunk)
                 if received > limit:
                     self.on_event("failed", {"from": sender, "error": "not enough space"})
