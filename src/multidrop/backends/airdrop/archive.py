@@ -217,6 +217,24 @@ def extract(chunks: Iterator[bytes], open_file: Callable[[Member], object], *,
         s.exact(pad)
 
 
+def is_complete(f, limit: int) -> bool:
+    """True if the upload body received so far in `f` already holds the whole
+    archive, down to its TRAILER!!! entry. iPhones send every chunk of a video
+    or Live Photo upload and then wait, without the zero-length chunk that ends
+    the body (winawdl DESIGN-NOTES, "The AirDrop layer", 2026-10-11): the
+    receiver checks this when the body goes quiet instead of waiting forever.
+    Reads `f` from the start and leaves it positioned at its end."""
+    f.flush()
+    f.seek(0)
+    try:
+        extract(decode(f), lambda member: None, limit=limit)
+        return True
+    except (ArchiveError, EOFError, OSError, zlib.error):
+        return False
+    finally:
+        f.seek(0, os.SEEK_END)
+
+
 # -- cpio writing (sending) -------------------------------------------------
 
 def _odc_header(name: str, mode: int, size: int, ino: int, mtime: int) -> bytes:
