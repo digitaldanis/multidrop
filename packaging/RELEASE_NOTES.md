@@ -12,6 +12,9 @@ Share files, your screen and audio with devices nearby – Linux and Windows.
 - **AirDrop without Wi-Fi connection** – on Ethernet or with no Wi-Fi
   network connected, the app now starts AirDrop and leaves the Wi-Fi alone
   instead of failing.
+- **AirPlay audio on Sonos confirmed** – playing the PC's sound on Sonos
+  speakers now tested with real devices (AirPlay speakers in general work
+  too).
 - **Python 3.15** – receiving AirDrop archives failed because of a change in
   Python's gzip module; fixed.
 - **Building omdrop-owl** – `tools/build-omdrop-owl.sh` links libm again
