@@ -22,7 +22,7 @@ import ipaddress
 import logging
 from dataclasses import dataclass
 
-from zeroconf import DNSOutgoing, IPVersion, ServiceStateChange, const
+from zeroconf import DNSNsec, DNSOutgoing, IPVersion, ServiceStateChange, const
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
 log = logging.getLogger(__name__)
@@ -70,13 +70,21 @@ class Publisher:
             self._task = asyncio.ensure_future(self._bursts())
 
     def announcement(self) -> DNSOutgoing:
-        """Unsolicited authoritative response with all our records."""
+        """Unsolicited authoritative response with all our records, plus an
+        NSEC record for the host name saying it has AAAA only: Apple devices
+        also ask for an A record and wait for it otherwise (winawdl
+        airdrop/mdns.py, from omdrop)."""
         info = self._info
         out = DNSOutgoing(const._FLAGS_QR_RESPONSE | const._FLAGS_AA)
         for record in (info.dns_pointer(), info.dns_service(), info.dns_text(),
-                       *info.dns_addresses()):
+                       *info.dns_addresses(), self.host_nsec()):
             out.add_answer_at_time(record, 0)
         return out
+
+    def host_nsec(self) -> DNSNsec:
+        info = self._info
+        return DNSNsec(info.server, const._TYPE_NSEC, const._CLASS_IN | const._CLASS_UNIQUE,
+                       const._DNS_HOST_TTL, info.server, [const._TYPE_AAAA])
 
     async def _bursts(self) -> None:
         while True:
