@@ -121,6 +121,11 @@ class AirDropConfig:
     ble: bool = True
     ble_shape: str = "os26"        # or "published" (older iOS), see airdrop/ble.py
     ble_connectable: bool = False  # Apple's own adverts are connectable
+    # Keep the advertisement on this many seconds after the last search or
+    # send: iPhones announce 2-50 s after they first see it (mtdrop FINDINGS
+    # F-028, winawdl DESIGN-NOTES "Sending"), longer than one 3 s search.
+    # Windows only for now; Linux keeps stopping it after each search.
+    ble_linger: float = 30.0 if sys.platform == "win32" else 0.0
     # Start AirDrop when `interface` appears and stop it when it goes, without
     # `enabled`. For Windows, where the interface exists only while an AWDL
     # radio program runs (docs/WINDOWS-AIRDROP.md): on by default there.
