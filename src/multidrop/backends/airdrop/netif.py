@@ -5,7 +5,10 @@ Linux: OWL's tap device, found by name, with a MAC in /sys.
 Windows: a Wintun adapter that an AWDL radio program creates while it runs
 (see docs/WINDOWS-AIRDROP.md). Three things differ there:
 
-* the name is the adapter's friendly name; ifaddr's `name` is a GUID,
+* the name is the adapter's friendly name; ifaddr's `name` is a GUID and its
+  `nice_name` the adapter's description (e.g. the Wintun driver's): the
+  friendly name only appears on each address, as `IP.nice_name`
+  (ifaddr 0.2.0 `_win32.py`: nice_name=Description, FriendlyName per IP),
 * an IPv6 scope is the interface index ("fe80::1%23"), names are not accepted,
 * Wintun carries IP packets only, so the adapter has no MAC. AWDL peers
   address each other by fe80:: + the EUI-64 of the AWDL MAC, so the MAC is
@@ -57,7 +60,9 @@ def pick(adapters, name: str, windows: bool | None = None) -> Interface | None:
     or has no link-local address yet."""
     windows = sys.platform == "win32" if windows is None else windows
     for adapter in adapters:
-        names = {adapter.name, getattr(adapter, "nice_name", None)} if windows else {adapter.name}
+        names = {adapter.name}
+        if windows:                     # the friendly name sits on the addresses
+            names |= {getattr(ip, "nice_name", None) for ip in adapter.ips}
         if name not in names:
             continue
         addresses = _link_locals(adapter)
