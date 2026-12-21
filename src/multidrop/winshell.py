@@ -110,11 +110,12 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def firewall_rule_present() -> bool:
-    """Both rules: an install from before the link-local rule is asked again."""
+def firewall_rule_present(airdrop: bool = False) -> bool:
+    """Are phones let in? The link-local rule (new in 0.3) only counts where
+    AirDrop is possible: nobody else is asked for admin rights again."""
     return all(_run(["netsh", "advfirewall", "firewall", "show", "rule",
                      f"name={name}"]).returncode == 0
-               for name in (FIREWALL_RULE, LINK_LOCAL_RULE))
+               for name in (FIREWALL_RULE, *([LINK_LOCAL_RULE] if airdrop else [])))
 
 
 def firewall_commands(tcp: list[int], udp: list[int]) -> list[list[str]]:
