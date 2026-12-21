@@ -1,5 +1,7 @@
 import os
+import shutil
 import socket
+import subprocess
 
 import aiohttp
 import pytest
@@ -43,6 +45,19 @@ def make_config(tmp_path):
         return cfg
 
     return make
+
+
+@pytest.fixture
+def private_bus(tmp_path):
+    if not shutil.which("dbus-daemon"):
+        pytest.skip("dbus-daemon not installed")
+    proc = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address",
+                             f"--address=unix:path={tmp_path}/bus"],
+                            stdout=subprocess.PIPE, text=True)
+    address = proc.stdout.readline().strip()
+    yield address
+    proc.terminate()
+    proc.wait(5)
 
 
 def api_session(cfg: Config) -> aiohttp.ClientSession:
