@@ -123,7 +123,7 @@ class AirDropBackend(Backend):
         if addr is None:
             raise TransferError(
                 f"AirDrop: no interface {self.ad.interface} (the AWDL radio is not "
-                "running, see docs/INSTALL-ROOT.md); AirDrop stays off")
+                "running, see docs/AIRDROP.md)")
         return addr
 
     @property
@@ -146,7 +146,8 @@ class AirDropBackend(Backend):
             from .mdns import Publisher
             self._publisher = Publisher(self.ad.mdns_addresses or [host],
                                         interval=self.ad.announce_interval,
-                                        burst=self.ad.announce_burst)
+                                        burst=self.ad.announce_burst,
+                                        gap=self.ad.announce_gap)
             await self._publisher.start(self.service_id, server.port)
 
     async def stop(self) -> None:

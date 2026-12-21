@@ -27,16 +27,14 @@ def _endpoint(sock: Path) -> Path:
 class DaemonClient:
     def __init__(self, sock: Path):
         self.sock = sock
-        timeout = aiohttp.ClientTimeout(total=60)
         if WINDOWS:
             base, _, token = _endpoint(sock).read_text().strip().partition("/#t=")
             self._base = base.rstrip("/")
-            self._session = aiohttp.ClientSession(headers={TOKEN_HEADER: token},
-                                                  timeout=timeout)
+            self._session = aiohttp.ClientSession(headers={TOKEN_HEADER: token})
         else:
             self._base = "http://localhost"
             self._session = aiohttp.ClientSession(
-                connector=aiohttp.UnixConnector(path=str(sock)), timeout=timeout)
+                connector=aiohttp.UnixConnector(path=str(sock)))
 
     @classmethod
     async def connect(cls, sock: Path) -> DaemonClient | None:
@@ -60,8 +58,10 @@ class DaemonClient:
     async def __aexit__(self, *exc) -> None:
         await self.close()
 
-    async def request(self, method: str, path: str, body: dict | None = None):
-        async with self._session.request(method, self._base + path, json=body) as r:
+    async def request(self, method: str, path: str, body: dict | None = None,
+                      timeout: float = 60):
+        async with self._session.request(method, self._base + path, json=body,
+                                         timeout=aiohttp.ClientTimeout(total=timeout)) as r:
             try:
                 data = await r.json(content_type=None)
             except (json.JSONDecodeError, aiohttp.ContentTypeError):
@@ -74,8 +74,8 @@ class DaemonClient:
     async def get(self, path: str):
         return await self.request("GET", path)
 
-    async def post(self, path: str, body: dict | None = None):
-        return await self.request("POST", path, body or {})
+    async def post(self, path: str, body: dict | None = None, timeout: float = 60):
+        return await self.request("POST", path, body or {}, timeout)
 
     async def delete(self, path: str):
         return await self.request("DELETE", path)

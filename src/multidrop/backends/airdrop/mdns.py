@@ -43,15 +43,14 @@ def _zc(addresses: list[str]) -> AsyncZeroconf:
                          ip_version=_version(addresses))
 
 
-BURST_GAP = 0.05
-
-
 class Publisher:
     def __init__(self, addresses: list[str], interval: float = 3.0, burst: int = 3,
+                 gap: float = 0.05,
                  flags: int = FLAGS):
         self.addresses = addresses
         self.interval = interval      # 0 = no bursts, only the registration
         self.burst = burst
+        self.gap = gap                # seconds between the copies of a burst
         self.flags = flags
         self.announcements = 0        # packets sent by the burst loop
         self._zc: AsyncZeroconf | None = None
@@ -96,7 +95,7 @@ class Publisher:
                 except Exception as e:     # keep announcing; log once per burst
                     log.debug("announcement failed: %s", e)
                 if i + 1 < self.burst:
-                    await asyncio.sleep(BURST_GAP)
+                    await asyncio.sleep(self.gap)
 
     async def stop(self) -> None:
         if self._task is not None:

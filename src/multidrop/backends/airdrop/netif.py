@@ -3,7 +3,7 @@
 Linux: OWL's tap device, found by name, with a MAC in /sys.
 
 Windows: a Wintun adapter that an AWDL radio program creates while it runs
-(see docs/WINDOWS-AIRDROP.md). Three things differ there:
+(see docs/AIRDROP.md). Three things differ there:
 
 * the name is the adapter's friendly name; ifaddr's `name` is a GUID and its
   `nice_name` the adapter's description (e.g. the Wintun driver's): the
