@@ -4,7 +4,7 @@ AirDrop needs the `awdl0` interface, which exists only while a radio is up.
 `turn_on()` starts a radio (multidrop.radio) for some minutes and then the
 AirDrop backend on its interface; `turn_off()`, the end of the time or a lost
 radio undo both. With `airdrop.follow` (default on Windows) the backend also
-starts when another program brings the interface up by itself.
+starts when a program we cannot control brings the interface up by itself.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 
 INTERVAL = 3.0                  # seconds between looks at the interface
 INTERFACE_TIMEOUT = 20.0        # from "radio started" to an interface with an address
+LISTEN_TIMEOUT = 5.0            # for an interface that is there but refuses us
 MINUTES = (1, 60)
 EXTRA_PORTS = 4                 # tried after the configured one if it is taken
 
@@ -124,9 +125,11 @@ class AirDropControl:
                 async with self._lock:
                     if self.state == "on":
                         await self._attach(self._session_config())
-        elif self.state == "off" and self.config.airdrop.follow:
+        elif self.state == "off" and self.config.airdrop.follow \
+                and not any(r.in_charge() for r in self.candidates):
             async with self._lock:
-                await self._attach(self.config)
+                if self.state == "off":
+                    await self._attach(self.config)
 
     # -- radio ------------------------------------------------------------
 
@@ -140,15 +143,16 @@ class AirDropControl:
         self._probe = probe
         if radio is None or not probe.ready:
             raise TransferError(probe.say or "AirDrop is not available on this computer")
+        self.radio = radio              # before start(): a half started one is stopped too
         await radio.start(minutes * 60)
-        self.radio = radio
         self.until = time.time() + minutes * 60
         cfg = self._session_config()
-        deadline = time.monotonic() + INTERFACE_TIMEOUT
+        begun = time.monotonic()
         while not await self._attach(cfg):
-            if self._attach_error:
+            # A new address may not be usable for a moment (duplicate detection).
+            if self._attach_error and time.monotonic() - begun > LISTEN_TIMEOUT:
                 raise TransferError(self._attach_error)
-            if time.monotonic() > deadline:
+            if time.monotonic() - begun > INTERFACE_TIMEOUT:
                 raise TransferError(f"{radio.name} started, but {cfg.airdrop.interface} "
                                     "did not come up")
             await asyncio.sleep(0.3)

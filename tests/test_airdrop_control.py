@@ -109,10 +109,19 @@ async def test_a_failed_start_leaves_nothing_behind(daemon, monkeypatch):
 
     async def fail(self, cfg):
         raise OSError("no address")
+    monkeypatch.setattr(airdrop, "LISTEN_TIMEOUT", 0.5)
+    listen = airdrop.AirDropControl._listen
     monkeypatch.setattr(airdrop.AirDropControl, "_listen", fail)
     with pytest.raises(TransferError, match="no address"):
         await daemon.airdrop.turn_on(10)
     assert daemon.fake.calls[-1] == "stop" and daemon.airdrop.radio is None
+
+    # A new address that only works a moment later is no failure.
+    async def soon(self, cfg, tries=[]):  # noqa: B006
+        tries.append(1)
+        return await (fail(self, cfg) if len(tries) < 2 else listen(self, cfg))
+    monkeypatch.setattr(airdrop.AirDropControl, "_listen", soon)
+    assert (await daemon.airdrop.turn_on(10))["ready"]
 
 
 async def test_not_ready_says_why_and_never_starts(daemon):
@@ -171,6 +180,21 @@ async def test_following_an_interface_that_comes_and_goes(daemon):
     await daemon.airdrop.look()
     assert "airdrop" not in daemon.backends and first.server is None
     assert daemon.fake.calls == []
+
+
+async def test_only_the_switch_decides_with_a_radio_that_is_always_on(daemon):
+    """nekodrop's concurrent mode keeps awdl0 up all day: being visible to
+    everybody then is still the user's choice, and can be undone."""
+    daemon.config.airdrop.follow = True
+    daemon.fake.in_charge = lambda: True
+    daemon.air["interface"] = UP
+    await daemon.airdrop.look()
+    assert "airdrop" not in daemon.backends
+    assert (await daemon.airdrop.turn_on(5))["ready"]
+    assert not (await daemon.airdrop.turn_off())["ready"]
+    daemon.air["interface"] = UP
+    await daemon.airdrop.look()
+    assert "airdrop" not in daemon.backends
 
 
 async def test_stopping_the_daemon_gives_the_radio_back(daemon):

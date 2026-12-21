@@ -41,7 +41,13 @@ class Radio(ABC):
 
     @abstractmethod
     async def stop(self) -> None:
-        """Give the Wi-Fi card back. Does nothing if start() did not succeed."""
+        """Give the Wi-Fi card back, also after a start() that failed halfway.
+        Does nothing if there is nothing of ours to undo."""
+
+    def in_charge(self) -> bool:
+        """Does `awdl0` belong to this radio, even while MultiDrop has not asked
+        for it? Then only the AirDrop switch decides whether we use it."""
+        return False
 
     async def alive(self) -> bool:
         """Still up? Called every few seconds while on, also to keep it up."""

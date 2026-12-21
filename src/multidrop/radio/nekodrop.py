@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 PIPE = r"\\.\pipe\nekodrop"
 URL = "https://github.com/zheznanohana/nekodrop/releases/latest"
 START_TIMEOUT = 45.0            # taking over the card and loading its firmware
+OLD_ERROR = 5.0
 MAX_LINE = 1 << 20
 
 
@@ -36,6 +37,10 @@ class NekodropRadio(Radio):
     def __init__(self, talk=None):
         self._talk = talk or _talk      # tests: a fake service
         self._woke = False              # the radio was off before we asked for it
+
+    def in_charge(self) -> bool:
+        # In its "concurrent" mode the radio, and with it awdl0, is always up.
+        return installed()
 
     async def _state(self, command: dict | None = None) -> dict:
         """The service's state; `command` is sent after reading it."""
@@ -62,8 +67,6 @@ class NekodropRadio(Radio):
             say = "nekodrop found no Wi-Fi card it can use for AirDrop."
         elif state.get("mode") == "off":
             say = "AirDrop is switched off in nekodrop. Choose “On demand” or “Concurrent” there."
-        elif state.get("radio") == "error":
-            say = f"nekodrop: {state.get('detail') or 'the radio did not start'}"
         return Probe(installed=True, ready=not say, say=say, card=str(state.get("card") or ""),
                      keeps_wifi=state.get("effectiveMode") == "concurrent",
                      details={k: state.get(k) for k in (
@@ -76,12 +79,15 @@ class NekodropRadio(Radio):
             if self._woke:
                 # "client-open" ends the pause nekodrop makes after its own app quits.
                 await self._state({"do": "client-open"})
-                await self._state({"do": "wake"})
-            deadline = asyncio.get_running_loop().time() + START_TIMEOUT
+                await self._state({"do": "wake", "retry": True})
+            clock = asyncio.get_running_loop().time
+            woken = clock()
             while (state := await self._state()).get("radio") != "on":
-                if state.get("radio") == "error":
+                # An error from before takes a moment to go away.
+                if state.get("radio") == "error" and (
+                        before.get("radio") != "error" or clock() - woken > OLD_ERROR):
                     raise TransferError(f"nekodrop: {state.get('detail') or 'the radio failed'}")
-                if asyncio.get_running_loop().time() > deadline:
+                if clock() - woken > START_TIMEOUT:
                     raise TransferError("nekodrop's radio did not come up in time")
                 await asyncio.sleep(0.5)
         except OSError as e:

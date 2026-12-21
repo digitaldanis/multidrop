@@ -21,12 +21,19 @@ class Service:
                       "hardwareId": "PCI\\VEN_8086&DEV_51F0", "detail": "", **state}
         self.commands = []
         self.fails = ""
+        self.lag = 0                    # answers until "wake" shows
 
     def __call__(self, command=None):
         line = json.dumps(self.state).encode() + b"\n"
+        if self.lag:
+            self.lag -= 1
+            if not self.lag:
+                self.state.update(radio="on", detail="")
         if command:
             self.commands.append(command["do"])
-            if command["do"] == "wake":
+            if command["do"] == "wake" and self.state["radio"] == "error":
+                self.lag = 2 if command.get("retry") else 0     # else it is ignored
+            elif command["do"] == "wake":
                 self.state.update(radio="error" if self.fails else "on", detail=self.fails)
             elif command["do"] == "stop":
                 self.state["radio"] = "off"
@@ -73,6 +80,14 @@ async def test_errors_are_told():
     assert "no Wi-Fi card" in (await NekodropRadio(Service(hardwareId=None)).probe()).say
     probe = await NekodropRadio(lambda command: b"hello\n").probe()
     assert probe.installed and not probe.ready
+
+
+async def test_an_old_error_can_be_retried():
+    service = Service(radio="error", detail="card was busy")
+    radio = NekodropRadio(service)
+    assert (await radio.probe()).ready
+    await radio.start(60)
+    assert await radio.alive()
 
 
 async def test_not_installed_names_the_card(monkeypatch):
