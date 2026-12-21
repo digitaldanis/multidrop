@@ -70,16 +70,23 @@ class AirDropBackend(Backend):
         self._http: aiohttp.ClientSession | None = None
         self._ble = None
         self._ble_users = 0
+        self._ble_stop: asyncio.Task | None = None   # pending linger stop
 
     @contextlib.asynccontextmanager
     async def _wake(self):
         """BLE AirDrop advertisement while discovering/sending, so iPhones
-        publish themselves; shared by concurrent users. Failing BLE is only
-        a warning (the receiver may be awake anyway)."""
+        publish themselves; shared by concurrent users. It stays on for
+        `ble_linger` seconds after the last user, so back-to-back searches
+        keep one advertisement and an iPhone that announces late (2-50 s
+        after it first sees it) is still caught by the next search. Failing
+        BLE is only a warning (the receiver may be awake anyway)."""
         if not self.ad.ble:
             yield
             return
         self._ble_users += 1
+        if self._ble_stop is not None:      # reuse the lingering advertisement
+            self._ble_stop.cancel()
+            self._ble_stop = None
         try:
             if self._ble is None:
                 from . import ble
@@ -93,8 +100,17 @@ class AirDropBackend(Backend):
         finally:
             self._ble_users -= 1
             if self._ble_users == 0 and self._ble is not None:
-                ble_adv, self._ble = self._ble, None
-                await ble_adv.stop()
+                if self.ad.ble_linger > 0:
+                    self._ble_stop = asyncio.ensure_future(self._stop_ble(self.ad.ble_linger))
+                else:
+                    await self._stop_ble()
+
+    async def _stop_ble(self, after: float = 0) -> None:
+        if after:
+            await asyncio.sleep(after)
+        if self._ble_users == 0 and self._ble is not None:
+            ble_adv, self._ble = self._ble, None
+            await ble_adv.stop()
 
     @property
     def port(self) -> int:
@@ -134,6 +150,11 @@ class AirDropBackend(Backend):
             await self._publisher.start(self.service_id, server.port)
 
     async def stop(self) -> None:
+        if self._ble_stop is not None:
+            self._ble_stop.cancel()
+            self._ble_stop = None
+        self._ble_users = 0
+        await self._stop_ble()
         if self._publisher is not None:
             await self._publisher.stop()
             self._publisher = None
