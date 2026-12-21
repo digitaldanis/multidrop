@@ -54,3 +54,31 @@ Description: AirDrop, Quick Share, LocalSend and AirPlay for Linux
  (doubletake, fetched with multidrop-fetch-doubletake) and AirPlay audio
  (PipeWire). GTK desktop app with a top bar menu, CLI and background service.
 
+Package: multidrop
+Architecture: all
+Version: 0.2.2
+Priority: optional
+Section: net
+Maintainer: digitaldanis <336468140+digitaldanis@users.noreply.github.com>
+Installed-Size: 4116
+Depends: python3 (>= 3.11), python3-cryptography, python3-zeroconf (>= 0.130),
+ python3-dbus-fast, python3-segno, python3-attr, python3-idna,
+ python3-typing-extensions, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1
+Recommends: network-manager, pkexec | policykit-1, curl,
+ gnome-shell-extension-appindicator | plasma-workspace, pipewire-bin, wireplumber,
+ gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad,
+ gstreamer1.0-pipewire, gstreamer1.0-tools
+Filename: pool/main/multidrop_0.2.2_all.deb
+Size: 539054
+MD5sum: 565eaffae2218962058b9d6718504d02
+SHA1: 71240c4a4490f91566bcff83e7f7efd68d99c419
+SHA256: b5767c84286e079eb5d66b33fc669ec87123a6884779eea1c09c51162f990262
+SHA512: 8086bc5e431051ec3805bffb32e0d7c60eaa6c34c8bb108e8c916dbb8a130280e0e080e0892adc90473ef29c4a4c81ea8290bf4481dabfdf91ee223e0819e7a1
+Homepage: https://github.com/digitaldanis/multidrop
+Description: AirDrop, Quick Share, LocalSend and AirPlay for Linux
+ Share files, your screen and audio with phones, Macs and TVs nearby:
+ Quick Share (Android, Samsung), LocalSend, browser download via QR code,
+ AirDrop (supported Wi-Fi cards with omdrop-owl), AirPlay screen mirroring
+ (doubletake, fetched with multidrop-fetch-doubletake) and AirPlay audio
+ (PipeWire). GTK desktop app with a top bar menu, CLI and background service.
+
