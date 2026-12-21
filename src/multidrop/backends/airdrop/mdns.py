@@ -72,8 +72,8 @@ class Publisher:
     def announcement(self) -> DNSOutgoing:
         """Unsolicited authoritative response with all our records, plus an
         NSEC record for the host name saying it has AAAA only: Apple devices
-        also ask for an A record and wait for it otherwise (winawdl
-        airdrop/mdns.py, from omdrop)."""
+        also ask for an A record and wait for it otherwise (RFC 6762 6.1;
+        omdrop, owly and winawdl send the same record)."""
         info = self._info
         out = DNSOutgoing(const._FLAGS_QR_RESPONSE | const._FLAGS_AA)
         for record in (info.dns_pointer(), info.dns_service(), info.dns_text(),
@@ -84,7 +84,7 @@ class Publisher:
     def host_nsec(self) -> DNSNsec:
         info = self._info
         return DNSNsec(info.server, const._TYPE_NSEC, const._CLASS_IN | const._CLASS_UNIQUE,
-                       const._DNS_HOST_TTL, info.server, [const._TYPE_AAAA])
+                       const._DNS_HOST_TTL, info.server, [const._TYPE_AAAA, const._TYPE_NSEC])
 
     async def _bursts(self) -> None:
         while True:
