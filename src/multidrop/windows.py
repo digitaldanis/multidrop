@@ -3,8 +3,10 @@
 Quick Share and LocalSend work as on Linux; the tray menu plays the PC's
 audio on AirPlay speakers (win_audio.py) and the window mirrors the screen to
 an Apple TV (win_mirror.py, doubletake's Windows build). AirDrop needs Apple's
-AWDL radio link, which Windows Wi-Fi drivers cannot provide, so it is not part
-of the Windows build.
+AWDL radio link, which Windows Wi-Fi drivers cannot provide. MultiDrop brings
+the AirDrop protocol itself and uses the awdl0 adapter of an AWDL radio
+program when one is running (docs/WINDOWS-AIRDROP.md): AirDrop then appears
+by itself and goes again with the radio.
 
 Built into MultiDrop.exe by GitHub Actions (.github/workflows/build.yml).
 `MultiDrop.exe FILE...` (Explorer's "Send to") hands the files to the running
@@ -143,7 +145,7 @@ class NetworkAccess:
 
     def __init__(self, cfg: Config, config_args: list[str] = ()):
         self.tcp = [p for p in (cfg.localsend.port, cfg.quickshare.port,
-                                cfg.localsend.share_port) if p]
+                                cfg.localsend.share_port, cfg.airdrop.port) if p]
         self.udp = [p for p in (cfg.localsend.multicast_port, self.MDNS) if p]
         self._config_args = list(config_args)
         self._asked_flag = cfg.state_dir / "windows-network-asked"
@@ -185,6 +187,15 @@ def _selftest(service: Service) -> int:
     if sys.stdout is not None:          # the windowed .exe has no console
         print(json.dumps(status, indent=2))
     ok = "quickshare" in status["protocols"] or "localsend" in status["protocols"]
+    if sys.platform == "win32":
+        # AirDrop's Bluetooth wake-up must be in the build, even without a radio here.
+        try:
+            from winrt.windows.devices.bluetooth.advertisement import (  # noqa: F401
+                BluetoothLEAdvertisementPublisher,
+            )
+        except ImportError as e:
+            log.error("self-test: Bluetooth advertising is missing from the build: %s", e)
+            ok = False
     return 0 if ok else 1
 
 

@@ -492,9 +492,10 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("ui", help="print the web UI address of the running multidropd")
     u.add_argument("--open", action="store_true", help="open it in the browser")
 
-    ad = sub.add_parser("airdrop", help="AirDrop with the original omdrop-owl radio backend")
+    ad = sub.add_parser("airdrop", help="AirDrop radio: omdrop-owl on Linux, an external "
+                                           "AWDL radio program on Windows")
     ad_sub = ad.add_subparsers(dest="airdrop_command", required=True)
-    ad_sub.add_parser("check", help="read-only omdrop-owl hardware and radio check")
+    ad_sub.add_parser("check", help="read-only hardware and radio check")
     ar = ad_sub.add_parser("run", help="start a timed radio + web UI session (local use; Wi-Fi may reconnect)")
     ar.add_argument("--minutes", type=int, default=10, choices=range(1, 61), metavar="1..60")
     ar.add_argument("--open", action="store_true", help="open the web UI")

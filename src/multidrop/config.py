@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -120,6 +121,10 @@ class AirDropConfig:
     ble: bool = True
     ble_shape: str = "os26"        # or "published" (older iOS), see airdrop/ble.py
     ble_connectable: bool = False  # Apple's own adverts are connectable
+    # Start AirDrop when `interface` appears and stop it when it goes, without
+    # `enabled`. For Windows, where the interface exists only while an AWDL
+    # radio program runs (docs/WINDOWS-AIRDROP.md): on by default there.
+    follow: bool = sys.platform == "win32"
 
 
 @dataclass

@@ -428,6 +428,7 @@ function connect() {
     else if (ev.event === "job_started") onJobEvent(ev);
     if (ev.event.startsWith("offer")) loadOffers().catch(() => {});
     if (ev.event === "selection") loadSelection().catch(() => {});
+    if (ev.event === "protocols") loadStatus().catch(() => {});
     if (["share_download", "share_stopped", "share_moved"].includes(ev.event)) {
       api("/api/share").then(showShare).catch(() => {});
     }

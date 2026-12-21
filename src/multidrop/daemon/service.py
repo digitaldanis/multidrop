@@ -26,6 +26,7 @@ from multidrop.core import Backend, Device, IncomingOffer, PinRequired, Transfer
 log = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL = 0.25   # seconds between progress events per file
+FOLLOW_INTERVAL = 3.0      # seconds between looks for the AWDL interface
 HISTORY = 300
 # Seconds a device stays listed after the last scan that found it.
 DEVICE_TTL = 90.0
@@ -90,6 +91,8 @@ class Daemon:
         self._discovery: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self._job_tasks: dict[str, asyncio.Task] = {}
+        self._airdrop_address = ""         # where the followed AirDrop backend listens
+        self._airdrop_error = ""
         self.share = None                  # running WebShare, if any
         self.selection: list[str] = []     # files handed over to send from the UI
         self._share_cleanup: Path | None = None
@@ -113,6 +116,52 @@ class Daemon:
         if not self.backends:
             raise TransferError("no protocol could be started: " + "; ".join(failed.values()))
         self.emit("started", protocols=self.status()["protocols"], failed=failed)
+        if self.config.airdrop.follow and "airdrop" not in self.backends:
+            task = asyncio.ensure_future(self._follow_airdrop())
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _follow_airdrop(self) -> None:
+        """AirDrop comes and goes with the AWDL interface (config `follow`)."""
+        while True:
+            try:
+                await self.follow_airdrop_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:      # keep looking; the radio may come back
+                log.debug("AirDrop follow: %s", e)
+            await asyncio.sleep(FOLLOW_INTERVAL)
+
+    async def follow_airdrop_once(self) -> None:
+        from multidrop.backends.airdrop import AirDropBackend, netif
+        found = await asyncio.to_thread(netif.find, self.config.airdrop.interface)
+        running = self.backends.get("airdrop")
+        if running is not None and (found is None or found.scoped != self._airdrop_address):
+            # Gone, or back with another address: the old listener is dead.
+            del self.backends["airdrop"]
+            try:
+                await running.stop()
+            except Exception as e:
+                log.debug("stop airdrop: %s", e)
+            log.info("airdrop stopped: %s is gone", self.config.airdrop.interface)
+            self.emit("protocols", protocols=self.status()["protocols"])
+            running = None
+        if found is None or running is not None:
+            return
+        backend = AirDropBackend(self.config)
+        try:
+            await backend.start(self._offer_handler("airdrop"), self._event_handler("airdrop"))
+        except (TransferError, OSError) as e:
+            await backend.stop()
+            if str(e) != self._airdrop_error:       # once, not every few seconds
+                log.warning("airdrop not started: %s", e)
+                self._airdrop_error = str(e)
+            return
+        self._airdrop_error = ""
+        self._airdrop_address = found.scoped
+        self.backends["airdrop"] = backend
+        log.info("airdrop listening on port %s (%s)", backend.port, found.scoped)
+        self.emit("protocols", protocols=self.status()["protocols"])
 
     async def stop(self) -> None:
         await self.stop_share("daemon stopped")

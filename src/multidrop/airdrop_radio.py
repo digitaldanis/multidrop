@@ -11,6 +11,7 @@ import asyncio
 import copy
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from multidrop.config import Config
@@ -190,6 +191,9 @@ async def run_session(config: Config, minutes: int, open_ui: bool = False,
 
 
 async def command(args, cfg: Config) -> int:
+    if sys.platform == "win32":         # no radio of our own there
+        from multidrop import airdrop_windows
+        return await airdrop_windows.command(args, cfg)
     if args.airdrop_command == "run":
         wifi = None
         if args.switch_channel:
