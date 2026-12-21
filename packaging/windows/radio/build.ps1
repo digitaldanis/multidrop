@@ -15,7 +15,7 @@ if (-not (Test-Path build\download\wdk)) { python packaging\windows\radio\fetch.
 & native\driver\build.ps1 -Wdk build\download\wdk -Out build\driver
 
 python -m PyInstaller --noconfirm --clean --onedir --console --name MultiDropRadio `
-    --icon data\icons\multidrop.ico --paths src --distpath build\pyi --workpath build\pyi-work --specpath build `
+    --icon "$PWD\data\icons\multidrop.ico" --paths src --distpath build\pyi --workpath build\pyi-work --specpath build `
     packaging\windows\radio\launch.py
 Done "PyInstaller"
 

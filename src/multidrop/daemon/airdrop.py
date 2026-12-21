@@ -67,6 +67,15 @@ class AirDropControl:
             _, self._probe = await radios.choose(self.candidates)
         return self.status()
 
+    async def install(self) -> dict:
+        """Set up the radio this computer lacks, then look again."""
+        async with self._lock:
+            for radio in self.candidates:
+                if (await radio.probe()).can_install:
+                    await radio.install()
+                    break
+        return await self.check()
+
     async def turn_on(self, minutes: int) -> dict:
         if not MINUTES[0] <= minutes <= MINUTES[1]:
             raise ValueError(f"minutes: {MINUTES[0]} to {MINUTES[1]}")
@@ -80,8 +89,12 @@ class AirDropControl:
             try:
                 await self._start(minutes)
             except BaseException as e:
-                await self._stop()
-                self._set("off", error=str(e) if isinstance(e, TransferError) else "")
+                left = await self._stop()
+                said = " ".join(filter(None, (str(e) if isinstance(e, TransferError) else "",
+                                              left if left != str(e) else "")))
+                self._set("off", error=said)
+                if left and isinstance(e, TransferError):
+                    raise TransferError(said) from e
                 raise
             self._set("on")
         return self.status()
@@ -90,8 +103,8 @@ class AirDropControl:
         async with self._lock:
             if self.state == "on":
                 self._set("stopping")
-                await self._stop()
-                self._set("off", error=error)
+                left = await self._stop()
+                self._set("off", error=left or error)
         return self.status()
 
     # -- lifecycle --------------------------------------------------------
@@ -120,7 +133,7 @@ class AirDropControl:
             if time.time() >= self.until:
                 await self.turn_off()
             elif not await self.radio.alive():
-                await self.turn_off("AirDrop ended: the Wi-Fi radio stopped")
+                await self.turn_off(self.radio.ended or "AirDrop ended: the Wi-Fi radio stopped")
             else:
                 async with self._lock:
                     if self.state == "on":
@@ -158,7 +171,8 @@ class AirDropControl:
             await asyncio.sleep(0.3)
         log.info("AirDrop on for %d min with %s", minutes, radio.name)
 
-    async def _stop(self) -> None:
+    async def _stop(self) -> str:
+        """What the user has to know if the radio did not stop as it should."""
         await self._detach()
         radio, self.radio, self.until, self.note = self.radio, None, 0.0, ""
         pin, self._pin = self._pin, None
@@ -167,9 +181,11 @@ class AirDropControl:
                 await radio.stop()
         except TransferError as e:
             log.warning("stopping %s: %s", radio.name, e)
+            return str(e)
         finally:
             if pin is not None:
                 await pin.restore()
+        return ""
 
     def _session_config(self) -> Config:
         cfg = copy.deepcopy(self.config)

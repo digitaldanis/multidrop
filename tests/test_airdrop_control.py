@@ -98,6 +98,27 @@ async def test_a_lost_radio_ends_it(daemon):
     assert "airdrop" not in daemon.backends and daemon.fake.calls[-1] == "stop"
 
 
+async def test_wifi_that_stays_off_is_not_kept_quiet(daemon):
+    async def stop():
+        raise TransferError("Wi-Fi could not be turned back on.")
+    daemon.fake.stop = stop
+    await daemon.airdrop.turn_on(10)
+    assert "turned back on" in (await daemon.airdrop.turn_off())["error"]
+    daemon.fake.error = "no firmware"
+    with pytest.raises(TransferError, match="no firmware.*turned back on"):
+        await daemon.airdrop.turn_on(10)
+    assert daemon.airdrop.state == "off"
+
+
+async def test_setting_the_radio_up(daemon):
+    daemon.fake.result = radios.Probe(can_install=True, say="One permission is missing.")
+
+    async def install():
+        daemon.fake.result = radios.Probe(installed=True, ready=True)
+    daemon.fake.install = install
+    assert (await daemon.airdrop.install())["setup"]["ready"]
+
+
 async def test_a_failed_start_leaves_nothing_behind(daemon, monkeypatch):
     daemon.fake.error = "firmware missing"
     with pytest.raises(TransferError, match="firmware missing"):
@@ -183,7 +204,7 @@ async def test_following_an_interface_that_comes_and_goes(daemon):
 
 
 async def test_only_the_switch_decides_with_a_radio_that_is_always_on(daemon):
-    """nekodrop's concurrent mode keeps awdl0 up all day: being visible to
+    """Owly's shared mode can keep awdl0 up all day: being visible to
     everybody then is still the user's choice, and can be undone."""
     daemon.config.airdrop.follow = True
     daemon.fake.in_charge = lambda: True

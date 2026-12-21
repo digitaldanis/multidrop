@@ -77,11 +77,12 @@ function showAirdrop(a) {
   }
 }
 
-function airdropPanel(title, text, { url, confirm } = {}) {
+function airdropPanel(title, text, { url, can_install: install, confirm } = {}) {
   $("#airdrop-title").textContent = title;
   $("#airdrop-text").textContent = text;
   $("#airdrop-get").hidden = !url;
   if (url) $("#airdrop-get").href = url;
+  $("#airdrop-install").hidden = !install;
   $("#airdrop-confirm").hidden = !confirm;
   $("#airdrop-panel").hidden = false;
 }
@@ -98,12 +99,28 @@ async function switchAirdrop(on) {
   }
 }
 
+async function installAirdrop() {
+  const button = $("#airdrop-install");
+  button.disabled = true;
+  button.textContent = "Setting up …";
+  try {
+    await api("/api/airdrop/install", { method: "POST" });
+    $("#airdrop-panel").hidden = true;
+    await toggleAirdrop();
+  } catch (e) {
+    airdropPanel("AirDrop is not set up", e.message, { can_install: true });
+  } finally {
+    button.disabled = false;
+    button.textContent = "Set up";
+  }
+}
+
 // Look first: say what is missing, or that the Wi-Fi goes off meanwhile.
 async function toggleAirdrop() {
   if (airdrop.state === "on") { switchAirdrop(false); return; }
   const { setup } = await api("/api/airdrop");
   if (!setup.ready && !setup.wrong_channel) {
-    airdropPanel(setup.url ? "One step before AirDrop" : "AirDrop doesn’t work here", setup.say, setup);
+    airdropPanel(setup.url || setup.can_install ? "One step before AirDrop" : "AirDrop doesn’t work here", setup.say, setup);
   } else if (setup.keeps_wifi === false) {
     airdropPanel(`Turn AirDrop on for ${AIRDROP_MINUTES} minutes?`,
       "This Wi-Fi card can do either AirDrop or normal Wi-Fi. The Wi-Fi is off while AirDrop " +
@@ -692,6 +709,7 @@ function init() {
   $("#airdrop-switch").addEventListener("click", () =>
     toggleAirdrop().catch((e) => airdropPanel("AirDrop is off", e.message)));
   $("#airdrop-confirm").addEventListener("click", () => switchAirdrop(true));
+  $("#airdrop-install").addEventListener("click", installAirdrop);
   $("#airdrop-close").addEventListener("click", () => { $("#airdrop-panel").hidden = true; });
   setInterval(() => showAirdrop(airdrop), 20000);       // the minutes left
   makeDropTarget($("#qr-card"), (files) => upload({ qr: true }, files, "QR code"),

@@ -6,6 +6,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 from .session import Card
@@ -20,7 +21,8 @@ _STARTED, _HAS_PROBLEM = 0x8, 0x400
 _DRIVER_PROPERTY = uuid.UUID("a8b865dd-2e3d-4094-ad97-e593a70c75d6")
 _VERSION, _INF, _PROVIDER = 3, 5, 9
 _NAME_PROPERTY = uuid.UUID("a45c254e-df1c-4efd-8020-67d146a850e0")
-_DESCRIPTION = 2
+_DESCRIPTION, _HARDWARE_IDS = 2, 3
+WIFI_CLASS = "CC_0280"          # PCI: a network controller that is not Ethernet
 
 
 class _Key(ctypes.Structure):
@@ -38,6 +40,7 @@ def chip_of(instance: str) -> str:
 
 
 def _property(cfgmgr, device, format_id: uuid.UUID, number: int) -> str:
+    """A text of the device; several of them (hardware IDs) with \0 between."""
     key = _Key.from_buffer_copy(format_id.bytes_le + number.to_bytes(4, "little"))
     kind, size = ctypes.c_uint32(), ctypes.c_uint32(0)
     cfgmgr.CM_Get_DevNode_PropertyW(device, ctypes.byref(key), ctypes.byref(kind), None,
@@ -48,7 +51,21 @@ def _property(cfgmgr, device, format_id: uuid.UUID, number: int) -> str:
     if cfgmgr.CM_Get_DevNode_PropertyW(device, ctypes.byref(key), ctypes.byref(kind), text,
                                        ctypes.byref(size), 0):
         return ""
-    return text.value
+    return text[:].rstrip("\0")
+
+
+def _pci_devices(cfgmgr) -> Iterator[tuple[str, ctypes.c_uint32]]:
+    size = ctypes.c_uint32()
+    flags = _PRESENT | _BY_ENUMERATOR
+    if cfgmgr.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "PCI", flags):
+        return
+    ids = ctypes.create_unicode_buffer(size.value + 1)
+    if cfgmgr.CM_Get_Device_ID_ListW("PCI", ids, size, flags):
+        return
+    for instance in ids[:].split("\0"):
+        device = ctypes.c_uint32()
+        if instance and not cfgmgr.CM_Locate_DevNodeW(ctypes.byref(device), instance, 0):
+            yield instance, device
 
 
 def find_card() -> Card | None:
@@ -56,17 +73,8 @@ def find_card() -> Card | None:
     if sys.platform != "win32":
         return None
     cfgmgr = ctypes.WinDLL("cfgmgr32")
-    size = ctypes.c_uint32()
-    flags = _PRESENT | _BY_ENUMERATOR
-    if cfgmgr.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), "PCI", flags):
-        return None
-    ids = ctypes.create_unicode_buffer(size.value + 1)
-    if cfgmgr.CM_Get_Device_ID_ListW("PCI", ids, size, flags):
-        return None
-    for instance in ctypes.wstring_at(ids, size.value).split("\0"):
-        chip = chip_of(instance)
-        device = ctypes.c_uint32()
-        if not chip or cfgmgr.CM_Locate_DevNodeW(ctypes.byref(device), instance, 0):
+    for instance, device in _pci_devices(cfgmgr):
+        if not (chip := chip_of(instance)):
             continue
         status, problem = ctypes.c_uint32(), ctypes.c_uint32()
         failed = cfgmgr.CM_Get_DevNode_Status(ctypes.byref(status), ctypes.byref(problem),
@@ -81,6 +89,17 @@ def find_card() -> Card | None:
             and not status.value & _HAS_PROBLEM,
             problem=problem.value)
     return None
+
+
+def other_wifi_card() -> str:
+    """The name of a built-in Wi-Fi card, whoever made it; "" without one."""
+    if sys.platform != "win32":
+        return ""
+    cfgmgr = ctypes.WinDLL("cfgmgr32")
+    for _, device in _pci_devices(cfgmgr):
+        if WIFI_CLASS in _property(cfgmgr, device, _NAME_PROPERTY, _HARDWARE_IDS).upper():
+            return _property(cfgmgr, device, _NAME_PROPERTY, _DESCRIPTION)
+    return ""
 
 
 def adapter_guid(card: Card) -> str:
@@ -111,4 +130,5 @@ def our_packages(inf_dir: Path) -> list[str]:
     return found
 
 
-__all__ = ["CHIPS", "DRIVER_FILE", "adapter_guid", "chip_of", "find_card", "our_packages"]
+__all__ = ["CHIPS", "DRIVER_FILE", "adapter_guid", "chip_of", "find_card", "other_wifi_card",
+           "our_packages"]

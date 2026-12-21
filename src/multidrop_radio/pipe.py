@@ -105,7 +105,7 @@ class Door:
     def _instance(self, first: bool = False) -> int:
         duplex, first_only, message, no_network = 0x3, 0x00080000, 0x4 | 0x2, 0x8
         handle = self._k.CreateNamedPipeW(
-            self._path, duplex | (first_only if first else 0), message | no_network, 16,
+            self._path, duplex | (first_only if first else 0), message | no_network, 255,
             MAX_MESSAGE, MAX_MESSAGE, 0, ctypes.byref(self._security))
         if handle == _INVALID:
             raise ctypes.WinError(ctypes.get_last_error())
