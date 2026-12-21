@@ -50,22 +50,24 @@ int mt_tx_encode(const uint8_t *frame,uint32_t size,uint64_t address,
     return MT_TXWI_BYTES;
 }
 int mt_raw_tx_prepare(mt_raw_tx *q,mt_desc *desc,uint64_t da,uint32_t count,
-    uint8_t *pool,uint64_t pa,uint32_t bytes,uint32_t *states,uint32_t tokens,
+    const mt_rx_bank *pages,uint32_t *states,uint32_t tokens,
     uint32_t *slots,const mt_tx_io *io) {
-    uint32_t i,needed;
+    uint32_t i;
     int error;
-    if (!q || q->prepared || !desc || !pool || !states || !slots || !io ||
+    if (!q || q->prepared || !desc || !pages || !states || !slots || !io ||
         !io->barrier || !io->publish || count<4 || count>2048 || !tokens ||
-        tokens>MT_TX_TOKEN_LIMIT || (da&15u) || (pa&3u)) return MT_INVALID;
-    needed=tokens*MT_TX_SLOT_BYTES;
-    if (bytes<needed || !mt_dma_span32(da,count*16u) || !mt_dma_span32(pa,needed) ||
-        (da<pa+needed && pa<da+count*16u)) return MT_INVALID;
+        tokens>MT_TX_TOKEN_LIMIT || (da&15u) || !mt_dma_span32(da,count*16u)) return MT_INVALID;
+    for (i=0;i<tokens;++i)
+        if (!pages[i].virtual_address || pages[i].bytes<MT_TX_SLOT_BYTES || (pages[i].address&3u) ||
+            !mt_dma_span32(pages[i].address,MT_TX_SLOT_BYTES) ||
+            (da<pages[i].address+MT_TX_SLOT_BYTES && pages[i].address<da+count*16u)) return MT_INVALID;
     error=mt_ring_init(&q->ring,desc,count);if (error) return error;
     q->io.context=io->context;q->io.barrier=io->barrier;q->io.publish=io->publish;
-    q->pool=pool;q->pool_address=pa;q->states=states;q->slots=slots;q->tokens=tokens;
+    q->pages=pages;q->states=states;q->slots=slots;q->tokens=tokens;
     for (i=0;i<tokens;++i) states[i]=0;
     for (i=0;i<count;++i) slots[i]=0xffffffffu;
     q->inflight=0;q->cursor=0;q->active=0;q->used=0;q->fault=0;q->prepared=1;
+    q->done_head=0;q->done_count=0;q->done_lost=0;
     for (i=0;i<4;++i) q->status_count[i]=0;
     q->status_attempts=0;
     for (i=0;i<sizeof(q->txs);++i) ((uint8_t *)&q->txs)[i]=0;
@@ -86,7 +88,7 @@ int mt_raw_tx_submit(mt_raw_tx *q,const uint8_t *frame,uint32_t size,
     if (q->ring.queued>=q->ring.count-2u || q->inflight>=q->tokens) return MT_FULL;
     for (i=0;i<q->tokens;++i) if (!q->states[(q->cursor+i)%q->tokens]) break;
     if (i==q->tokens) return fail(q,MT_FW_PROTOCOL);
-    id=(q->cursor+i)%q->tokens;address=q->pool_address+(uint64_t)id*MT_TX_SLOT_BYTES;
+    id=(q->cursor+i)%q->tokens;address=q->pages[id].address;
     error=mt_tx_encode(frame,size,address+MT_TXWI_BYTES,id,wcid,rate,no_ack,header,sizeof(header));
     if (error<0) return error;
     for (i=0;i<6;++i) nonzero|=frame[4+i];
@@ -94,7 +96,7 @@ int mt_raw_tx_submit(mt_raw_tx *q,const uint8_t *frame,uint32_t size,
         pid=3u+q->txs.requests;
         put32(header+20,0x400u|pid); /* HOST, format0; MCU status remains clear */
     }
-    buffer=q->pool+id*MT_TX_SLOT_BYTES;
+    buffer=q->pages[id].virtual_address;
     for (i=0;i<MT_TXWI_BYTES;++i) buffer[i]=header[i];
     for (i=0;i<size;++i) buffer[MT_TXWI_BYTES+i]=frame[i];
     error=mt_ring_submit(&q->ring,address,MT_TXWI_BYTES,&index);
@@ -170,8 +172,24 @@ int mt_raw_tx_dma(mt_raw_tx *q,uint32_t dma_index) {
     }
     return count?MT_OK:MT_PENDING;
 }
+static void finished(mt_raw_tx *q,uint32_t token,uint32_t acked,uint32_t attempts) {
+    mt_tx_done *d;
+    if (q->done_count==MT_TX_DONE_LIMIT) {
+        q->done_head=(q->done_head+1u)%MT_TX_DONE_LIMIT;--q->done_count;
+        if (q->done_lost!=0xffffffffu) ++q->done_lost;
+    }
+    d=&q->done[(q->done_head+q->done_count++)%MT_TX_DONE_LIMIT];
+    d->token=token;d->acked=acked;d->attempts=attempts;
+}
+int mt_raw_tx_take_done(mt_raw_tx *q,mt_tx_done *out) {
+    if (!q || !out || !q->done_count) return 0;
+    *out=q->done[q->done_head];
+    q->done_head=(q->done_head+1u)%MT_TX_DONE_LIMIT;--q->done_count;
+    return 1;
+}
 int mt_raw_tx_free(mt_raw_tx *q,const uint8_t *data,uint32_t size) {
     uint16_t ids[1023];
+    uint32_t acked=0,attempts=0;
     uint32_t declared,total,n=0,offset,info,i,id,j;
     if (!live(q)) return MT_INVALID;
     if (!data || size<8) return fail(q,MT_FW_PROTOCOL);
@@ -190,16 +208,23 @@ int mt_raw_tx_free(mt_raw_tx *q,const uint8_t *data,uint32_t size) {
         }
     }
     if (n!=total) return fail(q,MT_FW_PROTOCOL);
-    /* Preserve firmware TX-free statistics only after validating the complete
-     * notification. Status zero is not recipient ACK proof for multicast. */
+    /* Second pass, now that the whole notification is known to be valid. A
+     * statistics word speaks for the frames listed after it, up to the next
+     * one (mt7925_mac_tx_free reads it the same way). Status zero is not
+     * recipient ACK proof for multicast. */
     for (offset=8;offset<declared;offset+=4) {
         info=get32(data+offset);
-        if (info&0x80000000u) continue;
+        if (info&0x80000000u) {acked=0;attempts=0;continue;}
         if (info&0x40000000u) {
             ++q->status_count[(info>>28)&3u];
             q->status_attempts+=(info>>24)&15u;
+            acked=!((info>>28)&3u);attempts=(info>>24)&15u;
+            continue;
+        }
+        for (i=0;i<2;++i) {
+            id=(info>>(15*i))&0x7fffu;if (id==0x7fffu) continue;
+            q->states[id]|=4u;finished(q,id,acked,attempts);release_if_complete(q,id);
         }
     }
-    for (i=0;i<n;++i) {q->states[ids[i]]|=4u;release_if_complete(q,ids[i]);}
     return MT_OK;
 }

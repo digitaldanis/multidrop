@@ -55,7 +55,7 @@ static int expired(mt_pcie_mcu *m, uint64_t start, uint32_t limit) {
 }
 static int exchange(void *context, uint32_t cmd, const uint8_t *data, uint32_t size,
                 int wait, uint32_t *reply, mt_nic_caps *caps, mt_hw_type *hw,
-                mt_regdomain *regd, mt_txpower_result *power) {
+                mt_regdomain *regd) {
     mt_pcie_mcu *m = context;
     mt_pcie_queue *q;
     uint64_t start, address;
@@ -85,7 +85,6 @@ static int exchange(void *context, uint32_t cmd, const uint8_t *data, uint32_t s
     error = mt_ring_submit(q->ring, address, (uint32_t)encoded, &slot);
     if (error) return fail(m,error);
     m->sequence = sequence;
-    if (power) power->sequence=sequence;
     m->stage = 2;
     m->io.barrier(m->io.context); /* Packet and descriptor before doorbell. */
     error = m->io.write(m->io.context, q->registers+8, q->ring->head);
@@ -98,18 +97,11 @@ static int exchange(void *context, uint32_t cmd, const uint8_t *data, uint32_t s
         length = 0;
         error = m->io.receive(m->io.context,m->response,m->response_capacity,&length);
         if (!error) {
-            if (power) {
-                power->response_size=length;
-                for (i=0;i<MT_TXPOWER_RAW_CAPACITY;++i)
-                    power->raw[i]=i<length && i<m->response_capacity ? m->response[i] : 0;
-                if (length>m->response_capacity) power->reason=MT_TXPOWER_SIZE;
-            }
             if (length > m->response_capacity) return fail(m,MT_INVALID);
             ++m->response_count; m->response_size=length;
             for (i=0;i<sizeof(m->response_prefix);++i)
                 m->response_prefix[i]=i<length ? m->response[i] : 0;
-            error = power ? mt_txpower_response(sequence,m->response,length,&power->reason) :
-                    regd ? mt_regd_response(sequence,m->response,length,regd) :
+            error = regd ? mt_regd_response(sequence,m->response,length,regd) :
                     hw ? mt_efuse_type_response(sequence,m->response,length,hw) :
                     caps ? mt_nic_response(sequence,m->response,length,caps) :
                            mt_mcu_response(cmd,sequence,m->response,length,reply);
@@ -126,31 +118,19 @@ static int exchange(void *context, uint32_t cmd, const uint8_t *data, uint32_t s
 }
 static int send(void *context, uint32_t cmd, const uint8_t *data, uint32_t size,
                 int wait, uint32_t *reply) {
-    return exchange(context,cmd,data,size,wait,reply,0,0,0,0);
+    return exchange(context,cmd,data,size,wait,reply,0,0,0);
 }
 int mt_pcie_query_nic(mt_pcie_mcu *m, mt_nic_caps *caps) {
     static const uint8_t request[8]={0,0,0,0,3,0,4,0};
     uint32_t reply=0;
     if (!m || !caps || m->last_state!=3) return MT_INVALID;
-    return exchange(m,MT_MCU_UNI|0x0eu,request,8,1,&reply,caps,0,0,0);
-}
-int mt_pcie_query_txpower(mt_pcie_mcu *m,mt_txpower_result *out) {
-    /* Same request and UNI command option as mt7925_get_txpwr_info.
-     * In particular this is NOT an arbitrary MT_MCU_QUERY command. */
-    static const uint8_t request[12]={0,0,0,0,7,0,8,0,0,2,0,0};
-    uint32_t reply=0;
-    int error;
-    if (!m || !out || out->attempted || m->last_state!=3) return MT_INVALID;
-    out->attempted=1;out->valid=0;out->reason=MT_TXPOWER_WAITING;
-    error=exchange(m,MT_MCU_UNI|0x2bu,request,12,1,&reply,0,0,0,out);
-    out->error=error;out->valid=!error;
-    return error;
+    return exchange(m,MT_MCU_UNI|0x0eu,request,8,1,&reply,caps,0,0);
 }
 int mt_pcie_query_hw_type(mt_pcie_mcu *m, mt_hw_type *hw) {
     static const uint8_t request[32]={0,0,0,0,1,0,28,0,0x70,0x0a,0,0};
     uint32_t reply=0;
     if (!m || !hw || m->last_state!=3) return MT_INVALID;
-    return exchange(m,MT_MCU_UNI|MT_MCU_QUERY|0x2du,request,32,1,&reply,0,hw,0,0);
+    return exchange(m,MT_MCU_UNI|MT_MCU_QUERY|0x2du,request,32,1,&reply,0,hw,0);
 }
 int mt_pcie_query_regdomain(mt_pcie_mcu *m,const uint8_t *ram,uint32_t size,
     uint32_t hw,const uint8_t alpha[2],uint8_t *scratch,uint32_t capacity,mt_regdomain *out) {
@@ -160,7 +140,7 @@ int mt_pcie_query_regdomain(mt_pcie_mcu *m,const uint8_t *ram,uint32_t size,
     if (m->fault) return m->fault;
     length=mt_regd_request(ram,size,hw,alpha,scratch,capacity);
     if (length<0) return length;
-    return exchange(m,MT_MCU_UNI|0x2cu,scratch,(uint32_t)length,1,&reply,0,0,out,0);
+    return exchange(m,MT_MCU_UNI|0x2cu,scratch,(uint32_t)length,1,&reply,0,0,out);
 }
 static int drain(void *context) {
     mt_pcie_mcu *m = context;

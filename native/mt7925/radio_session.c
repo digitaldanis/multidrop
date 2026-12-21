@@ -67,9 +67,12 @@ static int live(mt_radio_session *s) {
     if (error && !r->active) {s->ready=0;if (!s->error) s->error=error;return error;}
     return error ? fail(s,error) : MT_OK;
 }
+static int policy(uint32_t region,int32_t cap,mt_tx_policy *out) {
+    return mt_tx_policy_prepare(out,MT_ACPI_ABSENT,0,0,MT_ACPI_ABSENT,0,0,region,cap);
+}
 int mt_radio_start(mt_radio_session *s,mt_chip *chip,mt_mcu_runtime *r,
     const uint8_t *bundle,uint32_t size,const mt_radio_config *c,
-    const mt_platform *platform,uint8_t *scratch,uint32_t capacity) {
+    uint8_t *scratch,uint32_t capacity) {
     mt_fw_preflight check;
     mt_tx_policy validation;
     const uint8_t *ram;
@@ -80,7 +83,7 @@ int mt_radio_start(mt_radio_session *s,mt_chip *chip,mt_mcu_runtime *r,
         r->used || r->sealed || !mt_radio_config_valid(c) || !scratch || capacity<MT_CLC_SCRATCH)
         return MT_INVALID;
     error=mt_fw_preflight_bundle(bundle,size,&check);
-    if (!error) error=mt_platform_policy(platform,0,c->cap_half_dbm,&validation);
+    if (!error) error=policy(0,c->cap_half_dbm,&validation);
     if (error) return error;
     ps=le32(bundle+8);rs=le32(bundle+12);ram=bundle+16+ps;
     s->runtime=r;s->chip=chip;s->attempted=1;s->fcs=c->fcs;
@@ -96,7 +99,7 @@ int mt_radio_start(mt_radio_session *s,mt_chip *chip,mt_mcu_runtime *r,
     s->stage=5;error=mt_pcie_query_regdomain(&r->mcu,ram,rs,s->hardware.encapsulation,
         c->alpha2,scratch,capacity,&s->domain);
     if (error) return fail(s,error);
-    s->stage=6;error=mt_platform_policy(platform,s->domain.dfs_region,c->cap_half_dbm,&s->power);
+    s->stage=6;error=policy(s->domain.dfs_region,c->cap_half_dbm,&s->power);
     if (error) return fail(s,error);
     s->stage=7;error=mt_clc_power_apply(r,ram,rs,s->hardware.encapsulation,c->alpha2,
         c->environment,scratch,capacity,&s->clc);
@@ -111,9 +114,6 @@ int mt_radio_start(mt_radio_session *s,mt_chip *chip,mt_mcu_runtime *r,
     if (error) return fail(s,error);
     s->stage=11;error=mt_channel_monitor(&s->channel,c->primary,c->center,c->width);
     if (!error) snapshot_rx(s,0);
-    /* Fixed readback only after the existing RF/channel configuration succeeds.
-     * Invalid/missing data follows the same STOP path as other MCU failures. */
-    if (!error) error=mt_pcie_query_txpower(&r->mcu,&s->txpower);
     if (!error) error=mt_raw_tx_activate(r->data_tx);
     if (error) return fail(s,error);
     s->stage=12;s->ready=1;
@@ -157,16 +157,15 @@ int mt_radio_set_address(mt_radio_session *s,const uint8_t mac[6]) {
     if (!error) snapshot_rx(s,1);
     return error ? fail(s,error) : MT_OK;
 }
-int mt_radio_receive_record(mt_radio_session *s,uint8_t *scratch,uint32_t sc,
-    uint8_t *out,uint32_t capacity,uint32_t *length) {
-    uint32_t consumed;
+int mt_radio_receive_frame(mt_radio_session *s,uint8_t *scratch,uint32_t sc,
+    mt_rx_frame *frame,uint32_t *consumed) {
+    uint32_t events;
     int error;
-    if (length) *length=0;
-    if (!scratch || sc<MT_DATA_RX_CAPACITY || !out || !length || capacity<MT_DATA_RX_CAPACITY+22u)
-        return MT_INVALID;
-    error=mt_radio_service(s,16,&consumed);
+    if (consumed) *consumed=0;
+    if (!scratch || sc<MT_DATA_RX_CAPACITY || !frame || !consumed) return MT_INVALID;
+    error=mt_radio_service(s,16,&events);
     if (error && error!=MT_PENDING) return error;
-    error=mt_runtime_radio_receive(s->runtime,scratch,sc,s->fcs,out,capacity,length);
+    error=mt_runtime_radio_receive(s->runtime,scratch,sc,s->fcs,frame,consumed);
     if (s->runtime->mcu.fault || s->runtime->rx.fault || s->runtime->data_rx.fault)
         return fail(s,error ? error : MT_FW_PROTOCOL);
     return error;

@@ -1,14 +1,12 @@
 /* SPDX-License-Identifier: BSD-3-Clause-Clear
  * Copyright (C) 2023 MediaTek Inc.
  * RXD layout/group ordering follows pinned mt7925/mac.c and
- * mt76_connac3_mac.h; bounded radio-link serialization is a Windows addition.
+ * mt76_connac3_mac.h; the bounds checks are a port addition.
  */
 #include "raw_rx.h"
 static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
 }
-static void put16(uint8_t *p, uint32_t n) {p[0]=(uint8_t)n; p[1]=(uint8_t)(n>>8);}
-static void put32(uint8_t *p, uint32_t n) {put16(p,n);put16(p+2,n>>16);}
 /* Shared layout calculation only: callers keep their own admission policy. */
 static int frame_offset(uint32_t d1,uint32_t d2,uint32_t total,uint32_t *result) {
     static const uint32_t bits[5]={19,16,17,18,20};
@@ -23,13 +21,32 @@ static int frame_offset(uint32_t d1,uint32_t d2,uint32_t total,uint32_t *result)
     if (n>total-offset) return MT_INVALID;
     *result=offset+n;return MT_OK;
 }
-static int decode(const uint8_t *p, uint32_t size, uint32_t fcs,
-    uint8_t *out, uint32_t capacity, uint32_t *length, uint32_t *reason, uint32_t *own) {
+/* Signal and rate from group 3 (P-RXV), which follows groups 4, 1 and 2.
+ * RCPI is half-dB steps above -110 dBm; 0 and 255 mean "not measured". */
+static void metadata(const uint8_t *p,uint32_t d1,mt_rx_frame *out) {
+    uint32_t at=32,i,v0,v2,v3;
+    int best=-128;
+    if (!(d1&(1u<<18))) return;
+    for (i=16;i<=19;++i) if (i!=18 && (d1&(1u<<i))) at+=16;
+    v0=le32(p+at);v2=le32(p+at+8);v3=le32(p+at+12);
+    for (i=0;i<2;++i) {
+        uint32_t rcpi=(v3>>(8*i))&255u;
+        int dbm=((int)rcpi-220)/2;
+        if (rcpi && rcpi!=255u && dbm>best) best=dbm;
+    }
+    if (best>-128) {out->has_signal=1;out->signal_dbm=(int8_t)best;}
+    out->mode=(uint8_t)((v2>>11)&15u);
+    out->rate=(uint8_t)(v0&127u);
+    out->bandwidth=(uint8_t)(v2&7u);
+}
+static int decode(uint8_t *p, uint32_t size, uint32_t fcs,
+    mt_rx_frame *out, uint32_t *reason, uint32_t *own) {
     uint32_t d0,d1,d2,d3,total,type,offset,i,frame,fc,hdr,amsdu;
-    uint32_t channel,frequency,channel_flags;
+    uint32_t channel;
     *reason=MT_RX_MALFORMED;*own=0;
-    if (length) *length=0;
-    if (!p || !out || !length || size<4 || fcs>1) return MT_INVALID;
+    if (!p || !out || size<4 || fcs>1) return MT_INVALID;
+    out->data=0;out->size=0;out->channel=0;out->has_signal=0;out->signal_dbm=0;
+    out->mode=0;out->rate=0;out->bandwidth=0;
     d0=le32(p);total=d0&0xffffu;type=d0>>27;
     if (total<4 || total>size) return MT_INVALID;
     if (type!=2 && type!=8 && !((d0>>16 & 0x380fu)==0x3801u) &&
@@ -63,19 +80,12 @@ static int decode(const uint8_t *p, uint32_t size, uint32_t fcs,
     if (amsdu && (type!=2 || !(fc&0x80u))) return MT_INVALID;
     channel=(d3>>8)&255u;
     if (!channel) return MT_INVALID;
-    if (channel>180) {frequency=5950+5*((channel-181)*4+1);channel_flags=0;}
-    else if (channel>14) {frequency=5000+5*channel;channel_flags=0x100;}
-    else {frequency=channel==14 ? 2484u : 2407+5*channel;channel_flags=0x80;}
-    if (amsdu) frame-=2;
-    if (frame>16384u-14u) return MT_INVALID;
-    if (capacity<frame+22) {*reason=MT_RX_CAPACITY;return MT_FULL;}
-    /* radio_link RX=2; radiotap FLAGS + CHANNEL, aligned to 2 bytes.
-     * No RSSI/rate/TSFT is fabricated when metadata is unavailable. */
-    for (i=0;i<22;++i) out[i]=0;
-    put16(out,2);put32(out+4,frame+14);put16(out+10,14);put32(out+12,10);
-    out[16]=(uint8_t)(fcs ? 0x10 : 0);put16(out+18,frequency);put16(out+20,channel_flags);
-    for (i=0;i<frame;++i) out[22+i]=p[offset+i+(amsdu && i>=hdr ? 2u : 0u)];
-    *length=frame+22;
+    if (amsdu) { /* two bytes of padding after the header */
+        for (i=hdr;i>0;--i) p[offset+i+1]=p[offset+i-1];
+        offset+=2;frame-=2;
+    }
+    metadata(p,d1,out);
+    out->data=p+offset;out->size=frame-4*fcs;out->channel=(uint8_t)channel;
     *reason=MT_RX_ACCEPT;
     return MT_OK;
 }
@@ -98,11 +108,10 @@ static void sample_short(const uint8_t *p,uint32_t fcs,mt_rx_stats *stats) {
     for(i=0;i<16;++i) stats->short_header[i]=i<n ? p[offset+i] : 0;
     stats->short_header_bytes=n;
 }
-int mt_rx_radio_record_measured(const uint8_t *p,uint32_t size,uint32_t fcs,
-    uint8_t *out,uint32_t capacity,uint32_t *length,mt_rx_stats *stats) {
+int mt_rx_decode(uint8_t *p,uint32_t size,uint32_t fcs,mt_rx_frame *out,mt_rx_stats *stats) {
     static const uint32_t words[6]={1,1,2,2,2,3},bits[6]={25,26,23,24,25,24};
     uint32_t reason,own,i;
-    int result=decode(p,size,fcs,out,capacity,length,&reason,&own);
+    int result=decode(p,size,fcs,out,&reason,&own);
     if (stats) {
         if (stats->outcomes[reason]!=0xffffffffu) ++stats->outcomes[reason];
         if (own && stats->to_local[reason]!=0xffffffffu) ++stats->to_local[reason];
@@ -116,18 +125,4 @@ int mt_rx_radio_record_measured(const uint8_t *p,uint32_t size,uint32_t fcs,
         if (own && reason!=MT_RX_ACCEPT) sample_short(p,fcs,stats);
     }
     return result;
-}
-int mt_rx_radio_record(const uint8_t *p,uint32_t size,uint32_t fcs,
-    uint8_t *out,uint32_t capacity,uint32_t *length) {
-    return mt_rx_radio_record_measured(p,size,fcs,out,capacity,length,0);
-}
-int mt_radio_receive(mt_rx_ring *r, const uint8_t *pool, const mt_rx_io *io,
-    uint8_t *scratch, uint32_t scratch_capacity, uint32_t fcs,
-    uint8_t *out, uint32_t capacity, uint32_t *length) {
-    uint32_t received=0;
-    int error;
-    if (length) *length=0;
-    if (!out || !length || fcs>1) return MT_INVALID;
-    error=mt_rx_receive(r,pool,scratch,scratch_capacity,&received,io);
-    return error ? error : mt_rx_radio_record(scratch,received,fcs,out,capacity,length);
 }

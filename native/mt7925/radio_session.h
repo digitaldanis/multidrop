@@ -4,7 +4,7 @@
 #include "chip_control.h"
 #include "channel_control.h"
 #include "clc_power.h"
-#include "platform_acpi.h"
+#include "tx_init.h"
 
 typedef struct mt_radio_config {
     uint8_t alpha2[2], reserved[2];
@@ -37,19 +37,21 @@ typedef struct mt_radio_session {
     uint32_t attempted, ready, stopped, stage, fcs;
     int32_t error, stop_error;
     mt_radio_rx_snapshot rx_snapshot[2];
-    mt_txpower_result txpower;
 } mt_radio_session;
 /* Caller-owned zeroed, stable, nonpaged session. Serialized at passive level
  * with ALL runtime/chip/MCU access. Chip is the platform's lifecycle object,
  * not a private copy, so D0Exit/removal observes these published allocations.
  * Runtime has MCU, data RX and TX prepared but not started. Immutable trusted
- * bundle/config/platform and disjoint scratch >= MT_CLC_SCRATCH for this call.
+ * bundle/config and disjoint scratch >= MT_CLC_SCRATCH for this call.
  * One attempt per generation. Success leaves firmware/DMA running; every
  * post-start failure revokes I/O and attempts stop, retaining both errors.
  * No allocations are freed here, including after failed stop.
+ * The laptop maker's own power table (ACPI MTDS/MTGS) is out of reach for a
+ * user-mode program, so it cannot be applied: cap_half_dbm has to be low
+ * enough without it. The firmware's regulatory limits apply either way.
  */
 MT_API int mt_radio_start(mt_radio_session *,mt_chip *,mt_mcu_runtime *,
-    const uint8_t *,uint32_t,const mt_radio_config *,const mt_platform *,
+    const uint8_t *,uint32_t,const mt_radio_config *,
     uint8_t *,uint32_t);
 /* Stop is idempotent; failure is terminal until platform power removal. */
 MT_API int mt_radio_stop(mt_radio_session *);
@@ -69,11 +71,12 @@ MT_API int mt_radio_channel(mt_radio_session *,uint32_t,uint32_t,uint32_t);
  * NIC capability MAC remains unchanged. Partial/failed update stops session.
  */
 MT_API int mt_radio_set_address(mt_radio_session *,const uint8_t mac[6]);
-/* Full-sized buffers required before consuming any frame. Invalid on-air
- * packets may return INVALID without poisoning a healthy DMA transport.
+/* Serves idle MCU events, then takes one packet. MT_OK: *frame points into the
+ * scratch buffer (>= MT_DATA_RX_CAPACITY). MT_PENDING with *consumed set: a packet
+ * was taken but is not a usable frame, try again. MT_PENDING without: nothing there.
  */
-MT_API int mt_radio_receive_record(mt_radio_session *,uint8_t *,uint32_t,
-    uint8_t *,uint32_t,uint32_t *);
+MT_API int mt_radio_receive_frame(mt_radio_session *,uint8_t *,uint32_t,mt_rx_frame *,
+    uint32_t *consumed);
 /* WCID fixed to initialized monitor BSS WCID19. Policy checked on every submit;
  * token acceptance is not an over-air ACK or peer receipt. */
 MT_API int mt_radio_transmit(mt_radio_session *,const uint8_t *,uint32_t,

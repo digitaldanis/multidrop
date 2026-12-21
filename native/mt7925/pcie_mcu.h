@@ -4,7 +4,6 @@
 #include "firmware.h"
 #include "nic_caps.h"
 #include "rx_ring.h"
-#include "tx_power.h"
 /* Serialized MCU transport over already configured, coherent PCIe rings.
  * Platform owns power/DMA start/stop and RX replenishment. Binding is software
  * only; callbacks must reject access until ownership and DMA setup are verified.
@@ -57,9 +56,6 @@ MT_API int mt_pcie_bind(mt_pcie_mcu *, mt_fw_transport *);
 /* Only after firmware boot; same serialized transport and timeout fault latch.
  * Sends the fixed CHIP_CONFIG/NIC_CAPA request, never arbitrary register access. */
 MT_API int mt_pcie_query_nic(mt_pcie_mcu *, mt_nic_caps *);
-/* One fixed tag7/category2/band0 target-table read, after RF configuration.
- * Caller owns zero-initialized result; attempted forbids a second query. */
-MT_API int mt_pcie_query_txpower(mt_pcie_mcu *, mt_txpower_result *);
 #include "efuse_type.h"
 /* Fixed read-only EFUSE block query. No user-selected address or EFUSE write. */
 MT_API int mt_pcie_query_hw_type(mt_pcie_mcu *, mt_hw_type *);

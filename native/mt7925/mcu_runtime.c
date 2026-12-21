@@ -101,7 +101,7 @@ static int receive(void *context, uint8_t *output, uint32_t capacity, uint32_t *
     int error;
     if (size) *size = 0;
     if (!r->active) return MT_INVALID;
-    error=mt_rx_receive(&r->rx, r->rx_pool, output, capacity, size, &r->rx_io);
+    error=mt_rx_receive(&r->rx, output, capacity, size, &r->rx_io);
     if (!error) {
         ++r->mcu_events;
         error=tx_event(r,output,*size);
@@ -123,7 +123,7 @@ int mt_runtime_service(mt_mcu_runtime *r,uint32_t budget,uint32_t *consumed) {
         if (error && error!=MT_PENDING) return error;
     }
     for (n=0;n<budget;++n) {
-        error=mt_rx_receive(&r->rx,r->rx_pool,r->response,MT_RX_BYTES,&size,&r->rx_io);
+        error=mt_rx_receive(&r->rx,r->response,MT_RX_BYTES,&size,&r->rx_io);
         if (error==MT_PENDING) break;
         if (!error) {
             ++r->mcu_events;
@@ -143,62 +143,10 @@ int mt_runtime_service(mt_mcu_runtime *r,uint32_t budget,uint32_t *consumed) {
     return *consumed ? MT_OK : MT_PENDING;
 }
 
-int mt_runtime_prepare(mt_mcu_runtime *r, const mt_pcie_io *io,
-    mt_desc *desc, uint64_t desc_address, uint32_t desc_bytes,
-    uint8_t *packets, uint64_t packet_address, uint32_t packet_bytes) {
-    int error;
-    if (!r || r->prepared || !io || !io->read || !io->write || !io->barrier ||
-        !io->milliseconds || !io->pause || !desc || !packets ||
-        desc_bytes < MT_DESCRIPTOR_BYTES || packet_bytes < MT_POOL_BYTES ||
-        (desc_address & 15u) || !mt_dma_span32(desc_address, MT_DESCRIPTOR_BYTES) ||
-        !mt_dma_span32(packet_address, MT_POOL_BYTES) ||
-        (desc_address < packet_address + MT_POOL_BYTES &&
-         packet_address < desc_address + MT_DESCRIPTOR_BYTES)) return MT_INVALID;
-    /* Every fallible size/address/callback check precedes descriptor changes. */
-    r->hardware.context = io->context;
-    r->hardware.read = io->read; r->hardware.write = io->write;
-    r->hardware.barrier = io->barrier; r->hardware.milliseconds = io->milliseconds;
-    r->hardware.pause = io->pause; r->hardware.receive = 0;
-    r->active = 0; r->used = 0;
-    r->descriptor_address = desc_address;
-    r->mcu_banks = 0; r->mcu_bank_count = 0;
-    r->rx_pool = packets + MT_TX_POOL_BYTES;
-    error = mt_ring_init(&r->command, desc, MT_MCU_ENTRIES);
-    if (error) return error;
-    error = mt_ring_init(&r->download, desc + MT_MCU_ENTRIES, MT_FWDL_ENTRIES);
-    if (error) return error;
-    error = mt_rx_init(&r->rx, desc + MT_MCU_ENTRIES + MT_FWDL_ENTRIES,
-        packet_address + MT_TX_POOL_BYTES, MT_RX_ENTRIES, MT_RX_BYTES, MT_RX_BYTES);
-    if (error) return error;
-    r->rx_io.context = r; r->rx_io.barrier = barrier; r->rx_io.publish = publish;
-    r->mcu.io.context = r;
-    r->mcu.io.read = read_register; r->mcu.io.write = write_register;
-    r->mcu.io.barrier = barrier; r->mcu.io.milliseconds = milliseconds;
-    r->mcu.io.pause = pause_poll; r->mcu.io.receive = receive;
-    r->mcu.command.ring = &r->command;
-    r->mcu.command.packets = packets;
-    r->mcu.command.address = packet_address;
-    r->mcu.command.banks = 0; r->mcu.command.bank_count = 0; r->mcu.command.slots_per_bank = 0;
-    r->mcu.command.stride = MT_SLOT_BYTES;
-    r->mcu.command.registers = 0xd43f0u;
-    r->mcu.download.ring = &r->download;
-    r->mcu.download.packets = packets + MT_MCU_ENTRIES * MT_SLOT_BYTES;
-    r->mcu.download.address = packet_address + MT_MCU_ENTRIES * MT_SLOT_BYTES;
-    r->mcu.download.banks = 0; r->mcu.download.bank_count = 0; r->mcu.download.slots_per_bank = 0;
-    r->mcu.download.stride = MT_SLOT_BYTES;
-    r->mcu.download.registers = 0xd4400u;
-    r->mcu.response = r->response;
-    r->mcu.response_capacity = MT_RX_BYTES;
-    r->mcu.fault = 0;
-    error = mt_pcie_bind(&r->mcu, &r->firmware);
-    if (!error) r->prepared = 1;
-    return error;
-}
-
 static int overlap(uint64_t a, uint32_t as, uint64_t b, uint32_t bs) {
     return a < b + bs && b < a + as;
 }
-int mt_runtime_prepare_banked(mt_mcu_runtime *r, const mt_pcie_io *io,
+int mt_runtime_prepare(mt_mcu_runtime *r, const mt_pcie_io *io,
     mt_desc *desc, uint64_t desc_address, uint32_t desc_bytes,
     const mt_rx_bank *banks, uint32_t bank_count) {
     uint32_t i;
@@ -209,7 +157,7 @@ int mt_runtime_prepare_banked(mt_mcu_runtime *r, const mt_pcie_io *io,
         bank_count != MT_MCU_BANK_COUNT || desc_bytes < MT_DESCRIPTOR_BYTES ||
         (desc_address & 15u) || !mt_dma_span32(desc_address, MT_DESCRIPTOR_BYTES) ||
         va > UINTPTR_MAX - MT_DESCRIPTOR_BYTES ||
-        mt_pcie_validate_banks(banks, bank_count, MT_MCU_BANK_BYTES)) return MT_INVALID;
+        mt_pcie_validate_banks(banks, bank_count, MT_PAGE_BYTES)) return MT_INVALID;
     if (overlap(va, MT_DESCRIPTOR_BYTES, (uintptr_t)r, (uint32_t)sizeof(*r)) ||
         overlap(va, MT_DESCRIPTOR_BYTES, (uintptr_t)banks, bank_count*(uint32_t)sizeof(*banks)) ||
         overlap((uintptr_t)r, (uint32_t)sizeof(*r),
@@ -228,15 +176,15 @@ int mt_runtime_prepare_banked(mt_mcu_runtime *r, const mt_pcie_io *io,
     r->hardware.barrier = io->barrier; r->hardware.milliseconds = io->milliseconds;
     r->hardware.pause = io->pause; r->hardware.receive = 0;
     r->active = 0; r->used = 0;
-    r->descriptor_address = desc_address; r->rx_pool = 0;
+    r->descriptor_address = desc_address;
     r->mcu_banks = banks; r->mcu_bank_count = bank_count;
     error = mt_ring_init(&r->command, desc, MT_MCU_ENTRIES);
     if (error) return error;
     error = mt_ring_init(&r->download, desc + MT_MCU_ENTRIES, MT_FWDL_ENTRIES);
     if (error) return error;
-    error = mt_rx_init_banked(&r->rx, desc + MT_MCU_ENTRIES + MT_FWDL_ENTRIES,
-        banks + MT_MCU_COMMAND_BANKS + MT_MCU_DOWNLOAD_BANKS, MT_MCU_RX_BANKS,
-        MT_MCU_BANK_BYTES / MT_RX_BYTES, MT_RX_ENTRIES, MT_RX_BYTES, MT_RX_BYTES);
+    error = mt_rx_init(&r->rx, desc + MT_MCU_ENTRIES + MT_FWDL_ENTRIES,
+        banks + MT_MCU_ENTRIES + MT_FWDL_ENTRIES, MT_RX_ENTRIES,
+        1, MT_RX_ENTRIES, MT_RX_BYTES, MT_RX_BYTES);
     if (error) return error;
     r->rx_io.context = r; r->rx_io.barrier = barrier; r->rx_io.publish = publish;
     r->mcu.io.context = r;
@@ -245,14 +193,14 @@ int mt_runtime_prepare_banked(mt_mcu_runtime *r, const mt_pcie_io *io,
     r->mcu.io.pause = pause_poll; r->mcu.io.receive = receive;
     r->mcu.command.ring = &r->command;
     r->mcu.command.packets = 0; r->mcu.command.address = 0;
-    r->mcu.command.banks = banks; r->mcu.command.bank_count = MT_MCU_COMMAND_BANKS;
-    r->mcu.command.slots_per_bank = MT_MCU_BANK_BYTES / MT_SLOT_BYTES;
+    r->mcu.command.banks = banks; r->mcu.command.bank_count = MT_MCU_ENTRIES;
+    r->mcu.command.slots_per_bank = 1;
     r->mcu.command.stride = MT_SLOT_BYTES; r->mcu.command.registers = 0xd43f0u;
     r->mcu.download.ring = &r->download;
     r->mcu.download.packets = 0; r->mcu.download.address = 0;
-    r->mcu.download.banks = banks + MT_MCU_COMMAND_BANKS;
-    r->mcu.download.bank_count = MT_MCU_DOWNLOAD_BANKS;
-    r->mcu.download.slots_per_bank = MT_MCU_BANK_BYTES / MT_SLOT_BYTES;
+    r->mcu.download.banks = banks + MT_MCU_ENTRIES;
+    r->mcu.download.bank_count = MT_FWDL_ENTRIES;
+    r->mcu.download.slots_per_bank = 1;
     r->mcu.download.stride = MT_SLOT_BYTES; r->mcu.download.registers = 0xd4400u;
     r->mcu.response = r->response; r->mcu.response_capacity = MT_RX_BYTES;
     r->mcu.fault = 0;
@@ -269,44 +217,19 @@ static int mcu_overlap(const mt_mcu_runtime *r, const void *memory, uint64_t add
     if (!va || va > UINTPTR_MAX - bytes ||
         overlap(address, bytes, r->descriptor_address, MT_DESCRIPTOR_BYTES) ||
         overlap(va, bytes, (uintptr_t)r->command.descriptors, MT_DESCRIPTOR_BYTES)) return 1;
-    if (r->mcu_banks) {
-        for (i=0; i<r->mcu_bank_count; ++i) {
-            const mt_rx_bank *bank = &r->mcu_banks[i];
-            if (overlap(address, bytes, bank->address, bank->bytes) ||
-                overlap(va, bytes, (uintptr_t)bank->virtual_address, bank->bytes)) return 1;
-        }
-        return 0;
+    for (i=0; i<r->mcu_bank_count; ++i) {
+        const mt_rx_bank *bank = &r->mcu_banks[i];
+        if (overlap(address, bytes, bank->address, bank->bytes) ||
+            overlap(va, bytes, (uintptr_t)bank->virtual_address, bank->bytes)) return 1;
     }
-    return overlap(address, bytes, r->mcu.command.address, MT_POOL_BYTES) ||
-        overlap(va, bytes, (uintptr_t)r->mcu.command.packets, MT_POOL_BYTES);
+    return 0;
 }
 int mt_runtime_prepare_data_rx(mt_mcu_runtime *r, mt_desc *desc,
-    uint64_t desc_address, uint32_t desc_bytes, uint8_t *packets,
-    uint64_t packet_address, uint32_t packet_bytes) {
-    int error;
-    if (!r || !r->prepared || r->sealed || r->active || r->used ||
-        r->data_prepared || r->mcu.fault || r->rx.fault || !desc || !packets ||
-        desc_bytes < MT_DATA_RX_DESCRIPTOR_BYTES || packet_bytes < MT_DATA_RX_POOL_BYTES ||
-        (desc_address & 15u) || !mt_dma_span32(desc_address, MT_DATA_RX_DESCRIPTOR_BYTES) ||
-        !mt_dma_span32(packet_address, MT_DATA_RX_POOL_BYTES)) return MT_INVALID;
-    if (overlap(desc_address, MT_DATA_RX_DESCRIPTOR_BYTES, packet_address, MT_DATA_RX_POOL_BYTES) ||
-        mcu_overlap(r, desc, desc_address, MT_DATA_RX_DESCRIPTOR_BYTES) ||
-        mcu_overlap(r, packets, packet_address, MT_DATA_RX_POOL_BYTES)) return MT_INVALID;
-    error = mt_rx_init(&r->data_rx, desc, packet_address, MT_DATA_RX_ENTRIES,
-                       MT_DATA_RX_STRIDE, MT_DATA_RX_CAPACITY);
-    if (error) return error;
-    r->data_rx_pool = packets; r->data_descriptor_address = desc_address;
-    r->data_rx_io.context = r; r->data_rx_io.barrier = barrier;
-    r->data_rx_io.publish = publish_data;
-    r->data_prepared = 1;
-    return MT_OK;
-}
-int mt_runtime_prepare_data_rx_banked(mt_mcu_runtime *r, mt_desc *desc,
     uint64_t desc_address, uint32_t desc_bytes, const mt_rx_bank *banks, uint32_t bank_count) {
     uint32_t i;
     int error;
     if (!r || !r->prepared || r->sealed || r->active || r->used || r->data_prepared ||
-        r->mcu.fault || r->rx.fault || !desc || !banks || bank_count != MT_DATA_RX_BANK_COUNT ||
+        r->mcu.fault || r->rx.fault || !desc || !banks || bank_count != MT_DATA_RX_ENTRIES ||
         desc_bytes < MT_DATA_RX_DESCRIPTOR_BYTES || (desc_address & 15u) ||
         !mt_dma_span32(desc_address, MT_DATA_RX_DESCRIPTOR_BYTES)) return MT_INVALID;
     if (mcu_overlap(r, desc, desc_address, MT_DATA_RX_DESCRIPTOR_BYTES)) return MT_INVALID;
@@ -315,57 +238,58 @@ int mt_runtime_prepare_data_rx_banked(mt_mcu_runtime *r, mt_desc *desc,
             overlap(banks[i].address, banks[i].bytes, desc_address, MT_DATA_RX_DESCRIPTOR_BYTES) ||
             mcu_overlap(r, banks[i].virtual_address, banks[i].address, banks[i].bytes)) return MT_INVALID;
     }
-    error = mt_rx_init_banked(&r->data_rx, desc, banks, bank_count, MT_DATA_RX_BANK_SLOTS,
-                             MT_DATA_RX_ENTRIES, MT_DATA_RX_STRIDE, MT_DATA_RX_CAPACITY);
+    error = mt_rx_init(&r->data_rx, desc, banks, bank_count, 1,
+                             MT_DATA_RX_ENTRIES, MT_PAGE_BYTES, MT_DATA_RX_CAPACITY);
     if (error) return error;
-    r->data_rx_pool = 0; r->data_descriptor_address = desc_address;
+    r->data_descriptor_address = desc_address;
     r->data_rx_io.context = r; r->data_rx_io.barrier = barrier;
     r->data_rx_io.publish = publish_data;
     r->data_prepared = 1;
     return MT_OK;
 }
 int mt_runtime_radio_receive(mt_mcu_runtime *r, uint8_t *scratch,
-    uint32_t scratch_capacity, uint32_t fcs, uint8_t *out,
-    uint32_t capacity, uint32_t *length) {
+    uint32_t scratch_capacity, uint32_t fcs, mt_rx_frame *frame, uint32_t *consumed) {
     uint32_t received=0;
     int error;
-    if (length) *length = 0;
-    if (!r || !r->active || !r->data_prepared || !out || !length || fcs>1) return MT_INVALID;
+    if (consumed) *consumed = 0;
+    if (!r || !r->active || !r->data_prepared || !frame || !consumed || fcs>1) return MT_INVALID;
     if (r->mcu.fault) return r->mcu.fault;
     if (r->rx.fault) return r->rx.fault;
-    error=mt_rx_receive(&r->data_rx,r->data_rx_pool,scratch,scratch_capacity,&received,&r->data_rx_io);
+    error=mt_rx_receive(&r->data_rx,scratch,scratch_capacity,&received,&r->data_rx_io);
     if (error) {event_fault(r,2,0,0,error);return error;}
+    *consumed=1;
     ++r->data_events;
     error=tx_event(r,scratch,received);
     event_fault(r,2,scratch,received,error);
     if (error) return error==1?MT_PENDING:error;
-    /* A malformed/unsupported air frame is dropped, not a runtime fault. */
-    return mt_rx_radio_record_measured(scratch,received,fcs,out,capacity,length,&r->rx_stats);
+    error=mt_rx_decode(scratch,received,fcs,frame,&r->rx_stats);
+    return error==MT_INVALID ? MT_PENDING : error;
 }
 
 int mt_runtime_prepare_data_tx(mt_mcu_runtime *r,mt_raw_tx *q,mt_desc *desc,uint64_t da,
-    uint32_t db,uint8_t *pool,uint64_t pa,uint32_t pb,uint32_t *states,uint32_t *slots) {
+    uint32_t db,const mt_rx_bank *pages,uint32_t page_count,uint32_t *states,uint32_t *slots) {
     mt_tx_io io;
-    uint32_t i;
+    uint32_t i,j;
     int error;
     if (!r || !r->prepared || !r->data_prepared || r->sealed || r->active || r->used ||
         r->data_tx || r->mcu.fault || r->rx.fault || r->data_rx.fault ||
-        db<MT_DATA_TX_DESCRIPTOR_BYTES || pb<MT_DATA_TX_POOL_BYTES ||
-        !mt_dma_span32(da,MT_DATA_TX_DESCRIPTOR_BYTES) || !mt_dma_span32(pa,MT_DATA_TX_POOL_BYTES)) return MT_INVALID;
+        db<MT_DATA_TX_DESCRIPTOR_BYTES || page_count!=MT_DATA_TX_TOKENS ||
+        !mt_dma_span32(da,MT_DATA_TX_DESCRIPTOR_BYTES) ||
+        mt_pcie_validate_banks(pages,page_count,MT_TX_SLOT_BYTES)) return MT_INVALID;
     if (mcu_overlap(r,desc,da,MT_DATA_TX_DESCRIPTOR_BYTES) ||
-        mcu_overlap(r,pool,pa,MT_DATA_TX_POOL_BYTES) ||
-        overlap(da,MT_DATA_TX_DESCRIPTOR_BYTES,r->data_descriptor_address,MT_DATA_RX_DESCRIPTOR_BYTES) ||
-        overlap(pa,MT_DATA_TX_POOL_BYTES,r->data_descriptor_address,MT_DATA_RX_DESCRIPTOR_BYTES)) return MT_INVALID;
-    if (!r->data_rx.banks &&
-        (overlap(da,MT_DATA_TX_DESCRIPTOR_BYTES,r->data_rx.address,MT_DATA_RX_POOL_BYTES) ||
-         overlap(pa,MT_DATA_TX_POOL_BYTES,r->data_rx.address,MT_DATA_RX_POOL_BYTES))) return MT_INVALID;
-    if (r->data_rx.banks) for (i=0;i<r->data_rx.bank_count;++i) {
-        const mt_rx_bank *bank=&r->data_rx.banks[i];
-        if (overlap(da,MT_DATA_TX_DESCRIPTOR_BYTES,bank->address,bank->bytes) ||
-            overlap(pa,MT_DATA_TX_POOL_BYTES,bank->address,bank->bytes)) return MT_INVALID;
+        overlap(da,MT_DATA_TX_DESCRIPTOR_BYTES,r->data_descriptor_address,MT_DATA_RX_DESCRIPTOR_BYTES)) return MT_INVALID;
+    for (j=0;j<r->data_rx.bank_count;++j)
+        if (overlap(da,MT_DATA_TX_DESCRIPTOR_BYTES,r->data_rx.banks[j].address,r->data_rx.banks[j].bytes)) return MT_INVALID;
+    for (i=0;i<page_count;++i) {
+        const mt_rx_bank *p=&pages[i];
+        if (mcu_overlap(r,p->virtual_address,p->address,p->bytes) ||
+            overlap(p->address,p->bytes,da,MT_DATA_TX_DESCRIPTOR_BYTES) ||
+            overlap(p->address,p->bytes,r->data_descriptor_address,MT_DATA_RX_DESCRIPTOR_BYTES)) return MT_INVALID;
+        for (j=0;j<r->data_rx.bank_count;++j)
+            if (overlap(p->address,p->bytes,r->data_rx.banks[j].address,r->data_rx.banks[j].bytes)) return MT_INVALID;
     }
     io.context=r;io.barrier=barrier;io.publish=publish_tx;
-    error=mt_raw_tx_prepare(q,desc,da,MT_DATA_TX_ENTRIES,pool,pa,pb,states,MT_DATA_TX_TOKENS,slots,&io);
+    error=mt_raw_tx_prepare(q,desc,da,MT_DATA_TX_ENTRIES,pages,states,MT_DATA_TX_TOKENS,slots,&io);
     if (!error) {r->data_tx=q;r->tx_descriptor_address=da;}
     return error;
 }

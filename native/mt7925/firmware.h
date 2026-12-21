@@ -6,7 +6,7 @@
 #define MT_FW_RAM 2u
 #define MT_FW_MAX_SIZE (8u * 1024u * 1024u)
 #define MT_FW_MAX_REGIONS 32u
-#define MT_FW_CHUNK 4096u
+#define MT_FW_CHUNK 4032u /* a download slot is one page */
 #define MT_FW_PROTOCOL (-4)
 #define MT_FW_TIMEOUT (-5)
 typedef struct mt_fw_region {
