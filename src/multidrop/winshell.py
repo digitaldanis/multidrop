@@ -97,6 +97,11 @@ def set_sendto(on: bool) -> None:
 # runs MultiDrop elevated with --allow-network, which calls allow_network().
 
 FIREWALL_RULE = f"{APP_NAME} (local network)"
+# AirDrop arrives over awdl0, where the iPhone has only an IPv6 link-local
+# address. Whether "localsubnet" covers fe80:: is not documented, so the same
+# ports are also opened for fe80::/64 explicitly, as winawdl's
+# scripts/airdrop-firewall.ps1 does. netsh wants rule names unique.
+LINK_LOCAL_RULE = f"{APP_NAME} (link-local)"
 OLD_FIREWALL_RULES = (APP_NAME,)        # private networks only, before 0.2
 
 
@@ -106,21 +111,26 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
 
 
 def firewall_rule_present() -> bool:
-    return _run(["netsh", "advfirewall", "firewall", "show", "rule",
-                 f"name={FIREWALL_RULE}"]).returncode == 0
+    """Both rules: an install from before the link-local rule is asked again."""
+    return all(_run(["netsh", "advfirewall", "firewall", "show", "rule",
+                     f"name={name}"]).returncode == 0
+               for name in (FIREWALL_RULE, LINK_LOCAL_RULE))
 
 
 def firewall_commands(tcp: list[int], udp: list[int]) -> list[list[str]]:
     """Commands that replace MultiDrop's rules: deletes first, then adds."""
     base = ["netsh", "advfirewall", "firewall"]
-    rule = [f"name={FIREWALL_RULE}", "dir=in", "action=allow", "profile=any",
-            "remoteip=localsubnet"]
+    common = ["dir=in", "action=allow", "profile=any"]
+    rule = [f"name={FIREWALL_RULE}", *common, "remoteip=localsubnet"]
+    link = [f"name={LINK_LOCAL_RULE}", *common, "remoteip=fe80::/64"]
     ports = lambda ps: "localport=" + ",".join(map(str, sorted(set(ps))))  # noqa: E731
     deletes = [base + ["delete", "rule", f"name={name}"]
-               for name in (FIREWALL_RULE, *OLD_FIREWALL_RULES)]
+               for name in (FIREWALL_RULE, LINK_LOCAL_RULE, *OLD_FIREWALL_RULES)]
     return [*deletes,
             base + ["add", "rule", *rule, "protocol=TCP", ports(tcp)],
-            base + ["add", "rule", *rule, "protocol=UDP", ports(udp)]]
+            base + ["add", "rule", *rule, "protocol=UDP", ports(udp)],
+            base + ["add", "rule", *link, "protocol=TCP", ports(tcp)],
+            base + ["add", "rule", *link, "protocol=UDP", ports(udp)]]
 
 
 def allow_network(tcp: list[int], udp: list[int]) -> int:

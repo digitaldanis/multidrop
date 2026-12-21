@@ -11,6 +11,7 @@
 #endif
 #define RunKey "Software\Microsoft\Windows\CurrentVersion\Run"
 #define FirewallRule "MultiDrop (local network)"
+#define LinkLocalRule "MultiDrop (link-local)"
 
 [Setup]
 AppId={{10B10BCF-89B1-4852-A0E7-0464EA70C45A}
@@ -81,8 +82,10 @@ var
 begin
   if CurUninstallStep = usUninstall then
     { Added by the installer or by MultiDrop itself; needs admin rights to go. }
-    ShellExec('runas', ExpandConstant('{sys}\netsh.exe'),
-              'advfirewall firewall delete rule name="{#FirewallRule}"', '',
+    { One admin prompt for both rules (winshell.py: FIREWALL_RULE, LINK_LOCAL_RULE). }
+    ShellExec('runas', ExpandConstant('{sys}\cmd.exe'),
+              '/c netsh advfirewall firewall delete rule name="{#FirewallRule}" & ' +
+              'netsh advfirewall firewall delete rule name="{#LinkLocalRule}"', '',
               SW_HIDE, ewWaitUntilTerminated, ResultCode);
   { The tray menu may have added it without the installer task. }
   if CurUninstallStep = usPostUninstall then
