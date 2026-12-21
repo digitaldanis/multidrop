@@ -231,13 +231,20 @@ def test_desktop_api_speakers(tmp_path):
 
 def test_firewall_rule_any_network_local_devices_only():
     from multidrop import winshell
-    *deletes, tcp, udp = winshell.firewall_commands([53320, 53317, 53317], [5353])
-    assert [d[-1] for d in deletes] == ["name=MultiDrop (local network)", "name=MultiDrop"]
+    *deletes, tcp, udp, link_tcp, link_udp = winshell.firewall_commands(
+        [53320, 53317, 53317], [5353])
+    assert [d[-1] for d in deletes] == ["name=MultiDrop (local network)",
+                                        "name=MultiDrop (link-local)", "name=MultiDrop"]
     for rule in (tcp, udp):
         # Most Wi-Fis count as "public" on Windows; the subnet keeps the internet out.
         assert "profile=any" in rule and "remoteip=localsubnet" in rule and "dir=in" in rule
+    for rule in (link_tcp, link_udp):
+        # AirDrop over awdl0: iPhones have link-local addresses only.
+        assert "name=MultiDrop (link-local)" in rule and "remoteip=fe80::/64" in rule
+        assert "profile=any" in rule and "dir=in" in rule
     assert "protocol=TCP" in tcp and "localport=53317,53320" in tcp
     assert "protocol=UDP" in udp and "localport=5353" in udp
+    assert "localport=53317,53320" in link_tcp and "localport=5353" in link_udp
 
 
 def test_allow_network_ignores_missing_old_rules(monkeypatch):
@@ -249,7 +256,8 @@ def test_allow_network_ignores_missing_old_rules(monkeypatch):
         return subprocess.CompletedProcess(args, 1 if args[3] == "delete" else 0, "", "")
     monkeypatch.setattr(winshell, "_run", run)
     assert winshell.allow_network([53317], [5353]) == 0
-    assert [a[3] for a in ran] == ["delete", "delete", "add", "add"]
+    # local-network rule, link-local rule, pre-0.2 rule; then TCP+UDP for both rules
+    assert [a[3] for a in ran] == ["delete"] * 3 + ["add"] * 4
     monkeypatch.setattr(winshell, "_run", lambda args: subprocess.CompletedProcess(args, 1))
     assert winshell.allow_network([53317], [5353]) == 1
 
