@@ -70,7 +70,7 @@ def as_system(*command: str, seconds: float = 240) -> str:
     out = Path(os.environ["SystemRoot"]) / "Temp" / f"multidrop-{uuid.uuid4().hex}.txt"
     script = out.with_suffix(".cmd")
     script.write_text(f"@{subprocess.list2cmdline(command)} > \"{out}\" 2>&1\n"
-                      f"@echo exit code %ERRORLEVEL%>> \"{out}\"\n")
+                      f"@>> \"{out}\" echo exit code %ERRORLEVEL%\n")
     task = "MultiDrop test"
     try:
         check(run("schtasks.exe", "/Create", "/TN", task, "/TR", str(script), "/SC", "ONCE",

@@ -23,7 +23,6 @@
 #define PAGE 4096u
 #define FRAME_AT_4_GIB (0x100000000ull / PAGE)
 #define ROUND 16384u                /* 64 MiB at a time */
-#define ROUNDS 48u                  /* 3 GiB, then it is hopeless */
 
 struct machine {
     struct mt_hal hal;
@@ -51,32 +50,55 @@ static int may_lock_memory(void) {
     return ok;
 }
 
+/* How many more pages may we hold for a moment? A quarter of what is free now
+ * and at least 1 GiB stay for everybody else. */
+static uint64_t pages_to_try(void) {
+    MEMORYSTATUSEX now = {.dwLength = sizeof(now)};
+    uint64_t rest = 1ull << 30;
+    if (!GlobalMemoryStatusEx(&now)) return 0;
+    if (now.ullAvailPhys / 4 > rest) rest = now.ullAvailPhys / 4;
+    return now.ullAvailPhys > rest ? (now.ullAvailPhys - rest) / PAGE : 0;
+}
+
+/* Windows likes to give away high pages first, so on a computer with much free
+ * memory this may hold most of it for a second or two. */
 static uint32_t collect_low_pages(ULONG_PTR *frames, uint32_t wanted) {
-    ULONG_PTR *round[ROUNDS], length[ROUNDS];
+    struct round {
+        struct round *before;
+        ULONG_PTR count, frame[ROUND];
+    } *rounds = NULL;
+    uint64_t limit = pages_to_try(), seen = 0, begun = clock_us();
     uint32_t have = 0;
-    unsigned rounds = 0;
     /* Keep the high pages until the end, or Windows hands out the same again. */
-    while (have < wanted && rounds < ROUNDS) {
-        ULONG_PTR n = ROUND, *list = malloc(ROUND * sizeof(*list));
-        if (!list || !AllocateUserPhysicalPages(GetCurrentProcess(), &n, list) || !n) {
-            free(list);
+    while (have < wanted && seen < limit) {
+        struct round *r = malloc(sizeof(*r));
+        if (!r) break;
+        r->count = ROUND;
+        if (!AllocateUserPhysicalPages(GetCurrentProcess(), &r->count, r->frame) || !r->count) {
+            free(r);
             break;
         }
-        round[rounds] = list;
-        length[rounds++] = n;
-        for (ULONG_PTR i = 0; i < n && have < wanted; i++) {
-            if (!list[i] || list[i] >= FRAME_AT_4_GIB) continue;
-            frames[have++] = list[i];
-            list[i] = 0;
+        r->before = rounds;
+        rounds = r;
+        seen += r->count;
+        for (ULONG_PTR i = 0; i < r->count && have < wanted; i++) {
+            if (!r->frame[i] || r->frame[i] >= FRAME_AT_4_GIB) continue;
+            frames[have++] = r->frame[i];
+            r->frame[i] = 0;
         }
     }
-    while (rounds--) {
-        ULONG_PTR *list = round[rounds], rest = 0;
-        for (ULONG_PTR i = 0; i < length[rounds]; i++)
-            if (list[i]) list[rest++] = list[i];
-        if (rest) FreeUserPhysicalPages(GetCurrentProcess(), &rest, list);
-        free(list);
+    while (rounds) {
+        struct round *r = rounds;
+        ULONG_PTR rest = 0;
+        for (ULONG_PTR i = 0; i < r->count; i++)
+            if (r->frame[i]) r->frame[rest++] = r->frame[i];
+        if (rest) FreeUserPhysicalPages(GetCurrentProcess(), &rest, r->frame);
+        rounds = r->before;
+        free(r);
     }
+    log_line("memory: %u of %u pages below 4 GiB, looked at %llu MiB of at most %llu in %llu ms", have, wanted,
+             (unsigned long long)(seen * PAGE >> 20), (unsigned long long)(limit * PAGE >> 20),
+             (unsigned long long)((clock_us() - begun) / 1000));
     return have;
 }
 
