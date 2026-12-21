@@ -13,6 +13,13 @@ import logging
 log = logging.getLogger(__name__)
 
 START_TIMEOUT = 5.0
+# A running advertisement can end up "aborted" later: Bluetooth switched off,
+# or on a combo Wi-Fi/Bluetooth chip a Wi-Fi reconfiguration (the AWDL radio
+# program taking the card) resets Bluetooth. mtdrop then starts it again, a
+# bounded number of times (app/Mtdrop.App/BleWake.cs: 10 times, 2 s apart).
+WATCH_INTERVAL = 1.0
+RESTART_DELAY = 2.0
+MAX_RESTARTS = 10
 
 
 class BleError(Exception):
@@ -24,8 +31,40 @@ class WinAdvertiser:
         self.company = company
         self.value = value
         self._publisher = None
+        self._watch: asyncio.Task | None = None
+        self.restarts = 0
 
     async def start(self) -> str:
+        await self._publish()
+        self._watch = asyncio.ensure_future(self._keep())
+        return "windows"
+
+    async def _keep(self) -> None:
+        from winrt.windows.devices.bluetooth.advertisement import (
+            BluetoothLEAdvertisementPublisherStatus as status,
+        )
+        while self._publisher is not None:
+            await asyncio.sleep(WATCH_INTERVAL)
+            publisher = self._publisher
+            if publisher is None or publisher.status != status.ABORTED:
+                continue
+            if self.restarts >= MAX_RESTARTS:
+                log.warning("AirDrop wake-up: Bluetooth advertisement aborted, gave up after "
+                            "%d restarts", self.restarts)
+                return
+            self.restarts += 1
+            log.info("AirDrop wake-up: advertisement aborted, starting it again (%d)",
+                     self.restarts)
+            await asyncio.sleep(RESTART_DELAY)
+            if self._publisher is not publisher:    # stopped meanwhile
+                return
+            try:
+                await self._publish()
+            except BleError as e:
+                log.debug("restart failed: %s", e)
+                self._publisher = publisher         # keep watching; try again
+
+    async def _publish(self) -> None:
         try:
             from winrt.windows.devices.bluetooth.advertisement import (
                 BluetoothLEAdvertisementPublisher,
@@ -49,16 +88,22 @@ class WinAdvertiser:
         while asyncio.get_running_loop().time() < deadline:
             state = publisher.status
             if state == status.STARTED:
-                return "windows"
+                return
             if state in (status.ABORTED, status.STOPPED):
-                await self.stop()
+                await self._stop_publisher()
                 raise BleError("BLE advertising unavailable: Bluetooth is off or the "
                                "adapter cannot advertise")
             await asyncio.sleep(0.1)
-        await self.stop()
+        await self._stop_publisher()
         raise BleError("BLE advertising unavailable: Bluetooth did not start in time")
 
     async def stop(self) -> None:
+        watch, self._watch = self._watch, None
+        if watch is not None:
+            watch.cancel()
+        await self._stop_publisher()
+
+    async def _stop_publisher(self) -> None:
         publisher, self._publisher = self._publisher, None
         if publisher is None:
             return
