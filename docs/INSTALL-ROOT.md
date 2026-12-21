@@ -3,25 +3,10 @@
 MultiDrop itself runs without root. Only these one-time steps need
 administrator rights.
 
-## AirDrop (Linux)
+## AirDrop
 
-AirDrop uses the radio helper from [omdrop-owl](https://github.com/t4t5/omdrop-owl)
-(OWL: Apple's AWDL in software). It runs through polkit (`pkexec`) and restores
-Wi-Fi itself after every session.
-
-Debian/Ubuntu – build the package without root, then install it:
-
-```bash
-tools/build-omdrop-owl.sh
-sudo apt install ./build/airdrop/omdrop-owl_0.1.0-1_amd64.deb   # pulls in iw, libpcap, libnl
-```
-
-Other distributions: build and install omdrop-owl from source following its
-README (helper at `/usr/lib/omdrop/omdrop-discoverable`).
-
-Check (no root): `multidrop airdrop check`. Supported Wi-Fi cards and channels
-are listed in omdrop-owl's hardware profiles (e.g. MediaTek MT7925 in "shared"
-mode, Intel in "exclusive" mode).
+The Wi-Fi radio for AirDrop is a separate program that you install once; see
+[AIRDROP.md](AIRDROP.md). MultiDrop uses it as a normal user.
 
 ## System packages for the desktop app
 
@@ -47,6 +32,7 @@ With a firewall enabled, allow these on the local network:
 | 53317/tcp+udp | LocalSend | send, receive, discovery |
 | 53318/tcp | Quick Share | receive |
 | 53320/tcp | browser download | only while `multidrop share` runs |
+| 8771-8775/tcp | AirDrop | only on `awdl0`, from `fe80::/64` |
 
 Example with `ufw`: `sudo ufw allow from 192.168.0.0/16 to any port 53317:53318 proto tcp`
 (and likewise for the other rows). On Windows the firewall asks when

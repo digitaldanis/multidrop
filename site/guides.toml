@@ -16,14 +16,14 @@ description = "Real AirDrop on Linux with MultiDrop: send and receive files betw
 h1 = "AirDrop for Linux"
 lead = "MultiDrop puts your Linux PC into the AirDrop list of iPhones, iPads and Macs nearby – in both directions, with no app on the Apple device."
 sections = [
-  ["How it works", "AirDrop runs over Apple Wireless Direct Link (AWDL), a Wi-Fi link between devices. MultiDrop uses [omdrop-owl](https://github.com/t4t5/omdrop-owl), an open implementation of AWDL, and speaks the AirDrop protocol on top of it. Your PC then appears in the iPhone's share sheet like a Mac."],
-  ["What you need", "A Wi-Fi card that omdrop-owl supports: tested with **MediaTek MT7925**; Intel cards work in exclusive mode. Without a supported card, iPhones can still send to and receive from Linux with the free LocalSend app."],
+  ["How it works", "AirDrop runs over Apple Wireless Direct Link (AWDL), a Wi-Fi link between devices. MultiDrop uses [Owly](https://github.com/t4t5/owly), an open implementation of AWDL, and speaks the AirDrop protocol on top of it. Your PC then appears in the iPhone's share sheet like a Mac."],
+  ["What you need", "A Wi-Fi card that Owly supports: about 25 so far, among them **MediaTek MT7925**, Intel 9260 to BE200 and many Realtek cards. `multidrop airdrop check` tells you. With some cards the normal Wi-Fi is off while AirDrop is on. Without a supported card, iPhones can still send to and receive from Linux with the free LocalSend app."],
   ["Wi-Fi channel", "AWDL lives on channel 6, 44 or 149. If your Wi-Fi network is on another channel, MultiDrop briefly moves to the same network on one of those channels and moves back afterwards. No router changes are needed."],
 ]
 steps = [
   "Install MultiDrop from the APT repository (Ubuntu 24.04+, Debian 13+) or with `tools/install-desktop.sh` on Fedora, Arch and openSUSE.",
-  "Build and install omdrop-owl once: `tools/build-omdrop-owl.sh`, then install the .deb it produces.",
-  "Turn on AirDrop in the MultiDrop menu in the top bar.",
+  "Install the AirDrop radio once: `tools/install-airdrop.sh`.",
+  "Turn on AirDrop in MultiDrop.",
   "On the iPhone, tap Share → AirDrop and pick your PC. Accept the transfer on the PC.",
 ]
 faq = [
@@ -35,22 +35,23 @@ faq = [
 
 [[guide]]
 slug = "airdrop-for-windows"
-card = "AirDrop for Windows?"
-teaser = "What works between iPhone and a Windows PC"
+card = "AirDrop for Windows"
+teaser = "iPhone to Windows PC and back"
 platform = "windows"
 title = "AirDrop for Windows – how to share files between iPhone and Windows PC"
-description = "Is there AirDrop for Windows? Not Apple's radio – but MultiDrop gets files between iPhone and Windows 10/11 without cable, iTunes or cloud. Free and open source."
-h1 = "AirDrop for Windows: what works and what doesn't"
-lead = "Windows can't run Apple's AirDrop radio, but you can still move files between an iPhone and a Windows PC in a few seconds, wirelessly and without a cloud account."
+description = "AirDrop on Windows 10/11 with a supported Wi-Fi card, or the LocalSend app without one: files between iPhone and PC without cable, iTunes or cloud. Free and open source."
+h1 = "AirDrop for Windows: what you need"
+lead = "With the right Wi-Fi card a Windows PC can show up in the iPhone's AirDrop list. Without one, files still move between iPhone and PC in a few seconds, wirelessly and without a cloud account."
 sections = [
-  ["Why there is no real AirDrop on Windows", "AirDrop needs Apple Wireless Direct Link (AWDL). Windows Wi-Fi drivers don't give apps the access AWDL needs, so a normal Windows app – including MultiDrop – can't appear in the iPhone's AirDrop list. Apps that claim otherwise usually use a different protocol behind an AirDrop-like name. Two research projects replace the driver of two specific laptop Wi-Fi cards (Realtek RTL8852CE, MediaTek MT7921) to get around this; MultiDrop support for them is being tested and is not in a release yet."],
-  ["What MultiDrop does instead", "**iPhone → PC:** install the free LocalSend app on the iPhone and pick your PC, it shows up automatically. **PC → iPhone:** pick the iPhone in MultiDrop; LocalSend on the iPhone receives the files."],
-  ["And Android?", "Android and Samsung phones send to the same MultiDrop on Windows through their built-in Quick Share menu, no app needed. If you also want real AirDrop, MultiDrop does that on Linux with a supported Wi-Fi card."],
+  ["AirDrop with your own Wi-Fi card", "AirDrop needs Apple Wireless Direct Link (AWDL), which Windows' own Wi-Fi drivers can't do. The open-source program [nekodrop](https://github.com/zheznanohana/nekodrop) drives many built-in cards itself: Intel AX200 to BE211, MediaTek MT7902 to MT7927 and several from Realtek. Install it once, then flip the AirDrop switch in MultiDrop. This is new in 0.3 and we have not tried it with every card; nekodrop replaces the card's driver while its radio runs, so read its notes first."],
+  ["No such card?", "**iPhone → PC:** install the free LocalSend app on the iPhone and pick your PC, it shows up automatically. **PC → iPhone:** pick the iPhone in MultiDrop; LocalSend on the iPhone receives the files."],
+  ["And Android?", "Android and Samsung phones send to the same MultiDrop on Windows through their built-in Quick Share menu, no app needed."],
 ]
 steps = [
   "Download MultiDrop-Setup.exe and run it. It installs for your user only.",
   "Click Yes when Windows asks once, so phones on your Wi-Fi can reach the PC.",
-  "On the iPhone, open LocalSend and pick your PC.",
+  "Turn on AirDrop at the top right. MultiDrop says whether your Wi-Fi card can do it and what is missing.",
+  "On the iPhone, tap Share → AirDrop and pick your PC – or open LocalSend and pick it there.",
 ]
 faq = [
   ["Will Apple ever bring AirDrop to Windows?", "Apple hasn't announced it. MultiDrop works today with the protocols iPhones already support."],
@@ -159,7 +160,7 @@ sections = [
   ["LocalSend", "Cross-platform app for every system. Both devices need the LocalSend app. MultiDrop speaks LocalSend too, and adds Quick Share and AirDrop so phones can send without an extra app."],
   ["NearDrop", "Quick Share receiver for macOS. MultiDrop covers Windows and Linux instead."],
   ["rquickshare", "Quick Share for Linux and macOS, written in Rust. MultiDrop adds AirDrop, LocalSend, browser download and AirPlay in the same app, and runs on Windows."],
-  ["OpenDrop", "Open AirDrop implementation from the SEEMOO lab, a command-line research tool. MultiDrop uses omdrop-owl for the AWDL link and offers a desktop app."],
+  ["OpenDrop", "Open AirDrop implementation from the SEEMOO lab, a command-line research tool. MultiDrop uses Owly for the AWDL link and offers a desktop app."],
   ["Google Quick Share for Windows", "Google's official app, Windows only and Quick Share only. MultiDrop is open source, needs no account, and also runs on Linux."],
   ["In short", "Pick **MultiDrop** if you want one app on Windows or Linux that every phone can send to – iPhone, Android and Samsung – plus AirPlay to your TV."],
 ]

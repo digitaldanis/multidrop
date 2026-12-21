@@ -19,11 +19,12 @@ and CLI, and native-feeling apps on Linux and Windows. Research notes:
                 │      ├─ quickshare  mDNS (zeroconf) + TCP/UKEY2, BLE wake-up │
                 │      └─ airdrop     HTTPS on awdl0, BLE wake-up              │
                 └───────────────────────────────┬─────────────────────────────┘
-                                                │ pkexec / polkit, fixed argv
+                                                │ multidrop.radio
                 ┌───────────────────────────────▼─────────────────────────────┐
-                │ root: omdrop-owl's omdrop-discoverable start|stop|status|probe│
-                │   OWL (AWDL in software) on a monitor interface → awdl0      │
-                │   restores Wi-Fi itself after every session                  │
+                │ AWDL radio: a system service, installed separately → awdl0   │
+                │   Linux: Owly (D-Bus lease, polkit) or omdrop-owl (pkexec)   │
+                │   Windows: nekodrop (local pipe)                             │
+                │   gives the Wi-Fi card back by itself after every session    │
                 └─────────────────────────────────────────────────────────────┘
 
  Linux desktop app, separate engines (own processes, user space):
@@ -51,11 +52,15 @@ safety rules for AirDrop, Quick Share and LocalSend.
 - `multidropd` (`src/multidrop/daemon/`): `service.py` (offers, jobs, events,
   devices kept for 90 s across scans), `api.py` (HTTP API), `notify.py` (D-Bus
   notifications with Accept/Decline), `web/` (browser UI).
+- `daemon/airdrop.py` is the AirDrop switch: it chooses a radio, starts it for
+  some minutes, runs the AirDrop backend on `awdl0` and undoes both when the
+  time is up, the radio is lost or MultiDrop ends. Every radio is a
+  `multidrop.radio.Radio` (`probe`, `start`, `stop`, `alive`, `announce`).
 - The CLI talks to a running `multidropd` (`cli_daemon.py`) or runs the
   backends itself (`--direct`).
-- **Linux desktop app** (`desktop.py`): GTK 4/libadwaita under the system Python
+- **Linux desktop app** (`desktop.py`, `gtkapp/`): GTK 4/libadwaita under the system Python
   (stdlib + gi only), a StatusNotifierItem with dbusmenu in the top bar, device
-  bubbles with drag and drop, AirDrop sessions, AirPlay mirroring and audio.
+  bubbles with drag and drop, AirDrop on and off, AirPlay mirroring and audio.
   Fallbacks for GTK ≥ 4.6 / libadwaita ≥ 1.1.
 - **Windows app** (`windows.py`): the service on a thread, a pystray tray icon,
   the web UI in its own window (`win_window.py`, Edge WebView2 via pywebview;
@@ -100,7 +105,7 @@ safety rules for AirDrop, Quick Share and LocalSend.
   `protobuf`, `zeroconf`, `dbus-fast` (Linux only).
 - Python is fast enough here: AirDrop over OWL ≈ 0.5–1.3 MB/s, LAN transfers
   tens of MB/s.
-- OWL stays C and runs as a separate program from the omdrop-owl package.
+- AWDL is left to separate programs (Owly in Rust, OWL and nekodrop in C).
 
 License: **GPL-3.0-or-later** – code from opendrop (GPL-3) and omdrop-plugin
 (MIT) can be used; GPL-2.0-only tools are only ever run as separate programs.
@@ -114,16 +119,19 @@ License: **GPL-3.0-or-later** – code from opendrop (GPL-3) and omdrop-plugin
 | rquickshare | reference (BLE wake-up, re-announce, edge cases) |
 | omdrop-plugin | basis of the AirDrop backend (MIT, attributed) |
 | opendrop | reference for sending via AirDrop |
-| omdrop-owl | radio backend contract `omdrop-discoverable start/stop/status/peers/probe`, used as installed |
+| Owly | radio service on Linux, D-Bus API `io.github.t4t5.Owly.Radio1`, used as installed |
+| omdrop-owl | older radio helper `omdrop-discoverable start/stop/status/probe`, used as installed |
+| nekodrop | radio service on Windows, control pipe `\\.\pipe\nekodrop`, used as installed (GPL-2.0-only: no code of it here) |
 | doubletake | AirPlay mirroring engine, driven over its daemon socket; Windows build from a patch in `packaging/windows/doubletake/` |
 
 ## Privileged part (AWDL), kept separate
 
-- The **only** root component is omdrop-owl's helper at a fixed path, reached
-  through its polkit action; it takes fixed commands only.
+- The **only** privileged component is the radio's own service or helper; it
+  takes fixed commands only (start for N seconds, stop, state). On Windows
+  MultiDrop checks that the pipe belongs to the system or an administrator.
 - The service speaks AirDrop itself (HTTPS on `awdl0`) as a normal user.
-- AWDL shares the station's channel (6, 44 or 149). With `--switch-channel`,
-  `wifi_channel.py` moves to the same network's access point on such a channel
+- Some cards share the station's channel, which must be 6, 44 or 149. Only if
+  that is what stands in the way (`Probe.wrong_channel`), `wifi_channel.py` moves to the same network's access point on such a channel
   for the session (temporary NetworkManager profile with band/channel/BSSID
   pinned) after starting a `systemd-run --user` safety timer that restores the
   original profile even if MultiDrop dies.
@@ -135,13 +143,14 @@ src/multidrop/
   core.py                 Device, IncomingOffer, Backend ABC, safe file writer
   config.py               TOML configuration
   cli.py, cli_daemon.py   multidrop devices|send|receive|share|info|ui|airdrop
-  daemon/                 multidropd: service.py, api.py, client.py, notify.py, web/
-  desktop.py              Linux desktop app (GTK 4, tray, AirDrop, AirPlay)
+  daemon/                 multidropd: service.py, airdrop.py, api.py, client.py, notify.py, web/
+  desktop.py, gtkapp/     Linux desktop app (GTK 4, tray, AirDrop, AirPlay)
   windows.py              Windows app (service, tray icon)
   win_window.py           Windows app window (WebView2) and its desktop API
   winshell.py             Windows autostart and Explorer "Send to"
   raop.py, win_audio.py   AirPlay audio sender (RAOP) and Windows loopback capture
-  airdrop_radio.py        timed AirDrop sessions with omdrop-owl
+  radio/                  AWDL radios: owly, omdrop, nekodrop, Windows card list
+  airdrop_cli.py          multidrop airdrop check|on|off|run
   wifi_channel.py         temporary Wi-Fi channel move for AirDrop
   airplay_scan.py         AirPlay receiver capabilities from mDNS (features bits)
   backends/localsend/     identity, protocol, discovery, server, client, webshare
@@ -151,7 +160,7 @@ src/multidrop/
 tools/
   install-desktop.sh      Linux install (venv, launcher, autostart, file managers)
   fetch-doubletake.sh     pinned doubletake download (SHA-256) or source build
-  build-omdrop-owl.sh     omdrop-owl .deb without root
+  install-airdrop.sh      Owly's official package, SHA-256 checked
   dev/                    gen_proto.sh, rquickshare/LocalSend interop, UI smoke test,
                           Windows click test (win_click_test.py, run_on_hidden_desktop.py)
 data/                     icons (SVG, PNG, ICO), systemd user unit

@@ -36,7 +36,7 @@ use LocalSend. MultiDrop speaks all of them at the same time, so it does not
 matter which phone is in front of you: send a file, it arrives.
 
 - 📲 **Every phone, one app** – iPhone, iPad, Mac, Android, Samsung Galaxy, Pixel, Xiaomi, and any phone with a browser
-- ⚡ **Right in the phone's share menu** – no app on Android and Samsung (Quick Share), none on iPhones with AirDrop on Linux
+- ⚡ **Right in the phone's share menu** – no app on Android and Samsung (Quick Share), none on iPhones with AirDrop
 - 📺 **AirPlay from your PC** – mirror your Windows or Linux screen to an Apple TV, play your PC's sound on HomePod, Sonos and AirPlay speakers
 - 🔒 **Stays local and private** – straight from device to device over your Wi-Fi, encrypted, no server, no account, no tracking
 - ✋ **Asks first** – nothing lands on your PC until you accept it
@@ -46,17 +46,15 @@ matter which phone is in front of you: send a file, it arrives.
 | | Windows | Linux | Works with |
 |---|:---:|:---:|---|
 | **Quick Share / Nearby Share** – send & receive, QR code | ✅ | ✅ | Android, Samsung Galaxy, Pixel – no extra app |
-| **AirDrop** – send & receive | via LocalSend¹ | ✅² | iPhone, iPad, Mac |
+| **AirDrop** – send & receive | ✅¹ | ✅² | iPhone, iPad, Mac |
 | **LocalSend** – send & receive | ✅ | ✅ | iPhone, Android, other PCs |
 | **Browser download** – QR code + PIN | ✅ | ✅ | any phone, no app at all⁵ |
 | **AirPlay screen mirroring** | ✅³ | ✅ | Apple TV, Mac, AirPlay TVs (Samsung, LG, Roku …) |
 | **AirPlay audio** | ✅⁴ | ✅ | Apple TV, HomePod, Sonos, AirPlay speakers |
 
-<sub>¹ Windows Wi-Fi drivers cannot speak Apple's AWDL radio, so iPhones send
-to and receive from Windows with the free LocalSend app. Experimental: real
-AirDrop on two built-in Wi-Fi cards with a separate radio program, see
-[AirDrop on Windows](docs/WINDOWS-AIRDROP.md).
-² needs a supported Wi-Fi card, see [AirDrop on Linux](#airdrop-on-linux).
+<sub>¹ new: with a supported Wi-Fi card and nekodrop's radio, see
+[AirDrop](docs/AIRDROP.md). Without one, iPhones use the free LocalSend app.
+² needs a supported Wi-Fi card, see [AirDrop](docs/AIRDROP.md).
 ³ with MultiDrop-Setup.exe; the portable MultiDrop.exe has no mirroring.
 ⁴ receivers that accept AirPlay 1 streams without a password; others are
 marked as not supported.
@@ -129,55 +127,47 @@ and pick them.
   (Android/Samsung), or use the **browser download** tile: scan, enter the PIN,
   download. That works on every phone.
 
-## AirDrop on Linux
+## AirDrop
 
-AirDrop needs Apple's AWDL radio link, which
-[omdrop-owl](https://github.com/t4t5/omdrop-owl) recreates in software (tested
-with MediaTek MT7925; Intel cards in exclusive mode). Install it once, then
-turn AirDrop on in the app:
+AirDrop needs Apple's own Wi-Fi link, AWDL. MultiDrop speaks AirDrop and
+leaves the Wi-Fi card to a separate program that you install once:
 
-```bash
-tools/build-omdrop-owl.sh
-sudo apt install ./build/airdrop/omdrop-owl_0.1.0-1_amd64.deb
-```
+- **Linux:** [Owly](https://github.com/t4t5/owly), for about 25 Wi-Fi cards from
+  Intel, MediaTek and Realtek: `tools/install-airdrop.sh`
+- **Windows:** [nekodrop](https://github.com/zheznanohana/nekodrop), for most
+  current Intel and MediaTek cards. New in 0.3, tested without an iPhone so far.
 
-If your Wi-Fi isn't on channel 6, 44 or 149, MultiDrop briefly moves to the
-same network on one of those channels and moves back afterwards – no router
-changes needed. Photos, videos and Live Photos arrive in your download folder;
-declining shows "Declined" on the iPhone. Details:
-[docs/INSTALL-ROOT.md](docs/INSTALL-ROOT.md).
+Then flip the **AirDrop** switch in MultiDrop. It turns the radio on, shows
+this computer to iPhones, iPads and Macs, and gives the Wi-Fi back when the
+time is up. `multidrop airdrop check` tells what your computer can do; the
+details are in [docs/AIRDROP.md](docs/AIRDROP.md).
 
 ## FAQ
 
 <details>
 <summary><b>Is there AirDrop for Windows?</b></summary>
 
-Not Apple's radio itself – Windows Wi-Fi drivers cannot speak AWDL. MultiDrop
-covers everything else on Windows: iPhones send to the PC with the free
-LocalSend app, the PC sends to iPhones with LocalSend or – where Safari allows
-it – the browser download, and Android and Samsung phones use their built-in
-Quick Share. On top you get AirPlay screen mirroring and audio.
-
-Experimental: on two built-in Wi-Fi cards (Realtek RTL8852CE, MediaTek
-MT7921) a separate radio program can take over the card, and MultiDrop then
-serves real AirDrop on it. Not yet tried end to end, see
-[AirDrop on Windows](docs/WINDOWS-AIRDROP.md).
+Yes, since 0.3, if your Wi-Fi card can do it: install nekodrop's radio once
+and flip the AirDrop switch in MultiDrop – see [AirDrop](docs/AIRDROP.md). It
+is new, so please report how it goes. Without such a card iPhones send to and
+receive from the PC with the free LocalSend app, and Android and Samsung
+phones use their built-in Quick Share anyway.
 </details>
 
 <details>
 <summary><b>Is there AirDrop for Linux?</b></summary>
 
 Yes. MultiDrop sends to and receives from iPhones, iPads and Macs with real
-AirDrop on Linux, using a supported Wi-Fi card (MediaTek MT7925, Intel in
-exclusive mode) – see [AirDrop on Linux](#airdrop-on-linux). Without one,
-iPhones use LocalSend.
+AirDrop on Linux, with about 25 Wi-Fi cards from Intel, MediaTek and Realtek –
+see [AirDrop](#airdrop). Without one, iPhones use LocalSend.
 </details>
 
 <details>
 <summary><b>How do I transfer files from an iPhone to a Windows PC wirelessly?</b></summary>
 
-Start MultiDrop on the PC. On the iPhone, install the free LocalSend app and
-pick the PC. No cable, no iTunes, no cloud.
+Start MultiDrop on the PC. With a supported Wi-Fi card, flip the AirDrop switch
+and pick the PC in the iPhone's share sheet. Otherwise install the free
+LocalSend app on the iPhone and pick the PC there. No cable, no iTunes, no cloud.
 </details>
 
 <details>
@@ -318,7 +308,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[test]" && .venv/bin/pytest 
 ```
 src/multidrop/     service, protocols, Linux desktop app, Windows app
 tests/             unit, loopback and interop tests
-tools/             install-desktop.sh, fetch-doubletake.sh, build-omdrop-owl.sh, build_site.py, dev/
+tools/             install-desktop.sh, fetch-doubletake.sh, install-airdrop.sh, build_site.py, dev/
 site/              website texts in every language and guide pages (GitHub Pages)
 data/              icons, systemd unit
 packaging/         .deb and APT repository, Windows build and installer, release notes
@@ -334,7 +324,7 @@ how to help: [CONTRIBUTING.md](CONTRIBUTING.md)
 Built on the work of [NearDrop](https://github.com/grishka/NearDrop),
 [rquickshare](https://github.com/Martichou/rquickshare),
 [LocalSend](https://github.com/localsend/localsend),
-[omdrop-owl](https://github.com/t4t5/omdrop-owl), [OWL](https://github.com/seemoo-lab/owl),
+[Owly](https://github.com/t4t5/owly), [OWL](https://github.com/seemoo-lab/owl),
 [OpenDrop](https://github.com/seemoo-lab/opendrop),
 [omdrop-plugin](https://github.com/brentkearney/omdrop-plugin),
 [doubletake](https://github.com/omarroth/doubletake) and
