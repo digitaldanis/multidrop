@@ -211,6 +211,7 @@ def main() -> int:
     if args == ["--give-back"]:
         system = _windows(echo=True)
         if not system.is_taken() and not system.our_packages():
+            system.disarm_watchdog()        # it would ask every five minutes
             return 0
         return 0 if give_back(system) else 1
     if args == ["--check"]:

@@ -132,7 +132,7 @@ class Serve(unittest.TestCase):
     def test_nobody_acknowledges(self):
         r = self.radio("a", "--mac", "02:00:00:00:00:01")
         r.transmit(7, frame(B, A))
-        self.assertEqual(r.status(), (7, DONE, NO, 15))
+        self.assertEqual(r.status(), (7, DONE, NO, 8))
         r.transmit(8, frame(b"\xff" * 6, A))
         self.assertEqual(r.status(), (8, DONE, NOT_REQUESTED, 1))
 
@@ -166,7 +166,7 @@ class Serve(unittest.TestCase):
         b.send(SET_CHANNEL, bytes([6]))
         b.wait(CHANNEL)
         a.transmit(3, frame(B, A))
-        self.assertEqual(a.status(), (3, DONE, NO, 15))             # not on the same channel any more
+        self.assertEqual(a.status(), (3, DONE, NO, 8))             # not on the same channel any more
 
     def test_burst_keeps_order(self):
         a, b = self.pair()

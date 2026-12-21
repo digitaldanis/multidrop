@@ -2,7 +2,8 @@
 /* A radio without a card, for tests. Alone, it hears an AWDL frame of a peer
  * that does not exist every 100 ms, and in between a beacon the server has to
  * drop; nobody acknowledges anything. With `air` two of them hear each other:
- * the frames then travel over UDP, on this computer or to another one. */
+ * the frames then travel over UDP, on this computer or to another one. Like a
+ * card, it repeats what was not acknowledged and passes on nothing twice. */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -35,6 +36,8 @@ typedef int sock;
 #define FRAME_MAX 4032u
 #define PENDING 64u
 #define ACK_WAIT_US 15000u
+#define ATTEMPTS 8u
+#define HEARD 1024u                 /* numbers of the last frames, to notice repeated ones */
 enum { AIR_FRAME = 1, AIR_ACK = 2 };
 #define AIR_HEADER 7u               /* kind, channel, rate, number */
 
@@ -43,8 +46,11 @@ static char problem[160];
 static struct {
     struct radio_done done;
     uint64_t sent, due;
-    uint32_t number;
+    uint32_t number, len;
+    uint8_t slot;                   /* in `on_air` */
 } pending[PENDING];
+static uint8_t on_air[PENDING][AIR_HEADER + FRAME_MAX], slot_used[PENDING];
+static uint32_t heard[HEARD];
 static unsigned pending_count;
 static uint32_t next_number;
 static uint64_t next_fake;
@@ -75,6 +81,8 @@ static int start(const struct radio_setup *setup) {
     memcpy(mac, setup->mac, 6);
     tuned = setup->channel;
     pending_count = 0;
+    memset(slot_used, 0, sizeof(slot_used));
+    memset(heard, 0, sizeof(heard));
     if (!setup->air) return RADIO_OK;
 #ifdef _WIN32
     WSADATA wsa;
@@ -135,7 +143,6 @@ static int from_air(struct radio_frame *out) {
             for (unsigned i = 0; i < pending_count; i++)
                 if (pending[i].number == number && pending[i].done.acked == RL_ACK_NO) {
                     pending[i].done.acked = RL_ACK_YES;
-                    pending[i].done.attempts = 1;
                     pending[i].due = 0;
                 }
         } else if (packet[0] == AIR_FRAME && (uint32_t)n >= AIR_HEADER + 24u) {
@@ -144,6 +151,11 @@ static int from_air(struct radio_frame *out) {
                 memcpy(ack, packet, sizeof(ack));
                 ack[0] = AIR_ACK;
                 to_air(ack, sizeof(ack));
+            }
+            {
+                uint32_t number = get32(packet + 3);
+                if (heard[number % HEARD] == number) continue;
+                heard[number % HEARD] = number;
             }
             fill(out, (uint32_t)n - AIR_HEADER, packet[2]);
             return RADIO_ONE;
@@ -181,13 +193,18 @@ static int transmit(const uint8_t *frame, uint32_t len, uint8_t rate_500k, uint3
     pending[i].done.cookie = cookie;
     pending[i].done.result = RL_TXR_DONE;
     pending[i].done.acked = unicast ? RL_ACK_NO : RL_ACK_NOT_REQUESTED;
-    pending[i].done.attempts = unicast ? 15 : 1;
+    pending[i].done.attempts = unicast && air == NO_SOCK ? ATTEMPTS : 1;
     pending[i].number = ++next_number;
     pending[i].sent = clock_us();
     pending[i].due = pending[i].sent + (unicast ? ACK_WAIT_US : 1000u);
     pending_count++;
     if (air != NO_SOCK && len <= FRAME_MAX) {
-        uint8_t p[AIR_HEADER + FRAME_MAX];
+        uint8_t *p, slot = 0;
+        while (slot_used[slot]) slot++; /* as many as there are pending ones */
+        slot_used[slot] = 1;
+        pending[i].slot = slot;
+        pending[i].len = AIR_HEADER + len;
+        p = on_air[slot];
         p[0] = AIR_FRAME;
         p[1] = tuned;
         p[2] = rate_500k;
@@ -202,6 +219,13 @@ static int done(struct radio_done *out) {
     uint64_t now = clock_us();
     for (unsigned i = 0; i < pending_count; i++) {
         if (pending[i].due > now) continue;
+        if (pending[i].len && pending[i].done.acked == RL_ACK_NO && pending[i].done.attempts < ATTEMPTS) {
+            to_air(on_air[pending[i].slot], pending[i].len);
+            pending[i].done.attempts++;
+            pending[i].due = now + ACK_WAIT_US;
+            continue;
+        }
+        if (pending[i].len) slot_used[pending[i].slot] = 0;
         *out = pending[i].done;
         out->elapsed_us = (uint32_t)(now - pending[i].sent);
         pending_count--;
