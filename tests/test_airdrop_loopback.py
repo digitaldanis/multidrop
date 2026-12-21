@@ -378,6 +378,16 @@ def test_cpio_roundtrip(tmp_path):
     assert got == {"./src/sub/f": b"F" * 3_000_000}
 
 
+def test_gzip_decode_ignores_file_mode():
+    """Upload bodies can report a write mode ('w+b'); reading must not care."""
+    import tempfile
+    data = gzip.compress(b"0707" + b"x" * 100)
+    with tempfile.SpooledTemporaryFile(mode="w+b") as f:
+        f.write(data)
+        f.seek(0)
+        assert b"".join(archive.decode(f)) == b"0707" + b"x" * 100
+
+
 async def test_daemon_survives_missing_awdl(make_config, tmp_path, monkeypatch):
     from multidrop.daemon.service import Daemon
     cfg = make_config("pc")

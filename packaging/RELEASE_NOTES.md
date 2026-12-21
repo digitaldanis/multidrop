@@ -2,6 +2,26 @@
 
 Share files, your screen and audio with devices nearby – Linux and Windows.
 
+### New in 0.2.2
+
+- **AirDrop on non-English systems** – Wi-Fi detection failed when the
+  system language wasn't English or German (for example Spanish or French),
+  so starting AirDrop from the app stopped with "no active Wi-Fi
+  connection". MultiDrop now reads NetworkManager's output in a fixed
+  language. Thanks @AdrianUrtiz (#38) and @alexm8002 (#39).
+- **AirDrop without Wi-Fi connection** – on Ethernet or with no Wi-Fi
+  network connected, the app now starts AirDrop and leaves the Wi-Fi alone
+  instead of failing.
+- **AirPlay audio on Sonos confirmed** – playing the PC's sound on Sonos
+  speakers now tested with real devices (AirPlay speakers in general work
+  too).
+- **Python 3.15** – receiving AirDrop archives failed because of a change in
+  Python's gzip module; fixed.
+- **Building omdrop-owl** – `tools/build-omdrop-owl.sh` links libm again
+  (newer toolchains stopped with `undefined reference to symbol 'floor'`).
+- 0.2.1 (below) was never published on its own; its changes are part of
+  this release.
+
 ### New in 0.2.1
 
 - **Windows: no more empty white window** – when the app window (WebView2)

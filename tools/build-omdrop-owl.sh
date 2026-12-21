@@ -45,7 +45,7 @@ fi
 export CPATH="$SYS/include${CPATH:+:$CPATH}"
 export CMAKE_PREFIX_PATH="$SYS${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 cmake -S "$OWL" -B "$OWL/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -Dev_INCLUDE="$SYS/include" -Dev_LIBRARY="$SYS/lib/$MULTIARCH/libev.a" \
+  -Dev_INCLUDE="$SYS/include" -Dev_LIBRARY:STRING="$SYS/lib/$MULTIARCH/libev.a;m" \
   -Dpcap_INCLUDE="$SYS/include" -Dpcap_LIBRARY="$LIB/libpcap.so.0.8" \
   -Dnl_INCLUDE="$SYS/include/libnl3" -Dnl_LIBRARY="$LIB/libnl-3.so.200" \
   -Dnlgenl_LIBRARY="$LIB/libnl-genl-3.so.200" \

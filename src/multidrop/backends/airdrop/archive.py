@@ -96,7 +96,7 @@ def decode(f) -> Iterator[bytes]:
 
 
 def _gzip_members(f) -> Iterator[bytes]:
-    with gzip.GzipFile(fileobj=f) as gz:
+    with gzip.GzipFile(fileobj=f, mode="rb") as gz:
         try:
             while data := gz.read(CHUNK):
                 yield data

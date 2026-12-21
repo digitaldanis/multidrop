@@ -261,14 +261,15 @@ multidrop share photos/                    # browser download with QR code + PIN
 ## Status
 
 **Tested with real devices:** Quick Share with Android and Samsung Galaxy
-phones; AirPlay screen mirroring with Apple TVs; AirDrop Linux → Mac.
+phones; AirPlay screen mirroring with Apple TVs; AirPlay audio on Sonos
+speakers; AirDrop Linux → Mac.
 
 **Tested in CI and against other implementations:** LocalSend with the official
 LocalSend app; the Windows build, installer and app window; Windows AirPlay
 audio against shairport-sync; screen mirroring against doubletake's test
 receiver.
 
-**Not verified yet:** AirPlay audio on HomePod and Sonos, Windows on more
+**Not verified yet:** AirPlay audio on HomePod, Windows on more
 hardware. [Device
 reports](../../issues/new/choose) are very welcome – "Galaxy S24 → Windows 11
 works" helps a lot.
