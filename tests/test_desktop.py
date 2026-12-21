@@ -11,30 +11,38 @@ import threading
 
 import pytest
 
-from multidrop import desktop
+from multidrop.gtkapp import screens, service, speakers
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="GTK desktop app is Linux only")
 
 
 def test_daemon_pid_needs_a_live_socket(tmp_path):
     sock = tmp_path / "multidropd.sock"
-    assert desktop.daemon_pid(sock) is None
+    assert service.daemon_pid(sock) is None
     with socket.socket(socket.AF_UNIX) as s:
         s.bind(str(sock))
         s.listen()
-        assert desktop.daemon_pid(sock) == os.getpid()
+        assert service.daemon_pid(sock) == os.getpid()
 
 
-def test_is_airdrop_session():
-    proc = subprocess.Popen([sys.executable, "-c", "print(); import time; time.sleep(5)",
-                             "airdrop", "run"], stdout=subprocess.PIPE)
+def test_orphans_are_only_our_own(tmp_path, monkeypatch):
+    """A second multidropd for our runtime directory is one; an instance with
+    another runtime directory (a test, another session) is left alone."""
+    fake = tmp_path / "bin" / "multidropd"
+    fake.parent.mkdir()
+    fake.write_text("import time\nprint(flush=True)\ntime.sleep(30)\n")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    procs = [subprocess.Popen([sys.executable, str(fake)], stdout=subprocess.PIPE,
+                              env={**os.environ, "XDG_RUNTIME_DIR": str(tmp_path / d)})
+             for d in ("run", "other")]
     try:
-        proc.stdout.readline()                  # exec'd: /proc/<pid>/cmdline is final
-        assert desktop.is_airdrop_session(proc.pid)
-        assert not desktop.is_airdrop_session(os.getpid())
+        for p in procs:
+            p.stdout.readline()
+        assert service.Services(tmp_path).orphans() == [procs[0].pid]
     finally:
-        proc.kill()
-        proc.wait()
+        for p in procs:
+            p.kill()
+            p.wait()
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -79,14 +87,14 @@ def api(tmp_path):
     sock = tmp_path / "s"
     server = socketserver.ThreadingUnixStreamServer(str(sock), _Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield desktop.Api(sock)
+    yield service.Api(sock)
     server.shutdown()
     server.server_close()
 
 
 def test_api_request_and_errors(api):
     assert api.request("GET", "/api/status") == {"alias": "pc"}
-    with pytest.raises(desktop.ApiError, match="no thing"):
+    with pytest.raises(service.ApiError, match="no thing"):
         api.request("POST", "/api/send", {"x": "thing"})
 
 
@@ -95,15 +103,15 @@ def test_api_events_parses_chunked_sse(api):
 
 
 def test_api_unreachable(tmp_path):
-    with pytest.raises(desktop.ApiError):
-        desktop.Api(tmp_path / "none").request("GET", "/api/status")
+    with pytest.raises(service.ApiError):
+        service.Api(tmp_path / "none").request("GET", "/api/status")
 
 
 def test_mirror_targets_from_announced_features():
     caps = {"56:DC:90:FE:41:BC": {"screen": True}, "10.0.0.66": {"screen": False}}
-    assert desktop.is_mirror_target({"device_id": "56:dc:90:fe:41:bc", "ip": "10.0.0.7"}, caps)
-    assert not desktop.is_mirror_target({"device_id": "34:7E", "ip": "10.0.0.66"}, caps)
-    assert desktop.is_mirror_target({"device_id": "AA:BB", "ip": "10.0.0.9"}, caps)  # unknown
+    assert screens.is_mirror_target({"device_id": "56:dc:90:fe:41:bc", "ip": "10.0.0.7"}, caps)
+    assert not screens.is_mirror_target({"device_id": "34:7E", "ip": "10.0.0.66"}, caps)
+    assert screens.is_mirror_target({"device_id": "AA:BB", "ip": "10.0.0.9"}, caps)  # unknown
 
 
 class _DoubletakeHandler(socketserver.StreamRequestHandler):
@@ -125,7 +133,7 @@ def test_mirror_request_protocol(tmp_path):
     server = socketserver.ThreadingUnixStreamServer(str(sock), _DoubletakeHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        m = desktop.Mirror(sock)
+        m = screens.Mirror(sock)
         assert m.alive()
         assert m.request("devices")["devices"][0]["name"] == "Entrance"
         m.request("connect", target="10.0.0.7", port=7000, pin="")
@@ -134,7 +142,7 @@ def test_mirror_request_protocol(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
-    assert not desktop.Mirror(tmp_path / "none").alive()
+    assert not screens.Mirror(tmp_path / "none").alive()
 
 
 def test_parse_sinks_finds_airplay_and_default():
@@ -157,7 +165,7 @@ def test_parse_sinks_finds_airplay_and_default():
              {"subject": 0, "key": "default.audio.sink",
               "value": {"name": "raop_sink.Sonos-000000000001.local.192.168.1.69.7000"}}]},
     ]
-    sinks, default, configured = desktop.parse_sinks(dump)
+    sinks, default, configured = speakers.parse_sinks(dump)
     assert [d["name"] for d in sinks] == ["Entrance", "Office"]
     assert default == sinks[1]["node"]
     assert json.loads(configured) == {"name": "bluez_output.00_C5_85_E1_DC_AB.1"}
