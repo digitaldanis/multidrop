@@ -58,7 +58,7 @@ jobs:
         with:
           name: radio-windows-programs
           path: build/native
-      - run: pip install pyinstaller
+      - run: pip install pyinstaller .
       - name: Build MultiDrop-AirDrop-Setup.exe
         shell: pwsh
         run: packaging/windows/radio/build.ps1

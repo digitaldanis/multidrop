@@ -176,6 +176,26 @@ def test_service() -> None:
     check(wait_for("STOPPED", 90), "it ends by itself when nobody needs it")
 
 
+# -- AirDrop -------------------------------------------------------------------------
+
+def test_transfer() -> None:
+    """Two MultiDrops send each other files over two adapters, with Windows'
+    firewall on and only the rules that MultiDrop asks for."""
+    from multidrop import winshell
+    from multidrop.config import Config
+    netsh = ("netsh", "advfirewall")
+    print(run(*netsh, "show", "allprofiles", "state")[1])
+    winshell.allow_network([Config().airdrop.port], [5353])
+    run(*netsh, "set", "allprofiles", "state", "on")
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "native/awdl/tests/test_transfer.py"),
+                            str(APP / "multidrop-radio.exe"), str(APP / "multidrop-awdl.exe")],
+                           env={**os.environ, "PYTHONUTF8": "1"}, timeout=300)
+        check(r.returncode == 0, "an AirDrop transfer over awdl0, through the firewall")
+    finally:
+        run(*netsh, "set", "allprofiles", "state", "off")
+
+
 def main() -> None:
     p = subprocess.run([str(SETUP), *SILENT])
     print(SETUP_LOG.read_text("utf-8", "replace") if SETUP_LOG.exists() else "no setup log")
@@ -199,6 +219,8 @@ def main() -> None:
         said = as_system(sys.executable, str(Path(__file__).with_name("test_session.py")), str(APP))
         print(said)
         check("exit code 0" in said, f"a whole session with a pretended card{time_}")
+
+    test_transfer()
 
     # An update over the running service, and away with it.
     run("sc.exe", "start", "MultiDropRadio")
