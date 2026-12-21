@@ -208,7 +208,10 @@ def _check() -> int:
 def main() -> int:
     args = sys.argv[1:]
     if args == ["--give-back"]:
-        return 0 if give_back(_windows(echo=True)) else 1
+        system = _windows(echo=True)
+        if not system.is_taken() and not system.our_packages():
+            return 0
+        return 0 if give_back(system) else 1
     if args == ["--check"]:
         return _check()
     if args:
