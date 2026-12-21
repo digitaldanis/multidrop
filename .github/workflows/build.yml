@@ -67,8 +67,13 @@ jobs:
         shell: pwsh
         run: |
           $url = "https://gstreamer.freedesktop.org/data/pkg/windows/$env:GST_VERSION/msvc/gstreamer-1.0-msvc-x86_64-$env:GST_VERSION.exe"
-          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\gstreamer-setup.exe"
-          if ((Get-FileHash "$env:RUNNER_TEMP\gstreamer-setup.exe" -Algorithm SHA256).Hash -ne $env:GST_SHA256) { throw "GStreamer checksum mismatch" }
+          # The server sometimes ends the download early: try a few times.
+          $file = "$env:RUNNER_TEMP\gstreamer-setup.exe"
+          foreach ($try in 1..5) {
+            try { Invoke-WebRequest $url -OutFile $file; break }
+            catch { if ($try -eq 5) { throw } ; Write-Host "download attempt $try failed: $_"; Start-Sleep -Seconds (10 * $try) }
+          }
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $env:GST_SHA256) { throw "GStreamer checksum mismatch" }
           $p = Start-Process "$env:RUNNER_TEMP\gstreamer-setup.exe" -Wait -PassThru -ArgumentList `
             "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/ALLUSERS", "/TYPE=runtime", "/DIR=C:\gst"
           if ($p.ExitCode) { throw "GStreamer setup failed: $($p.ExitCode)" }

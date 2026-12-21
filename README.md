@@ -141,7 +141,9 @@ sudo apt install ./build/airdrop/omdrop-owl_0.1.0-1_amd64.deb
 
 If your Wi-Fi isn't on channel 6, 44 or 149, MultiDrop briefly moves to the
 same network on one of those channels and moves back afterwards – no router
-changes needed. Details: [docs/INSTALL-ROOT.md](docs/INSTALL-ROOT.md).
+changes needed. Photos, videos and Live Photos arrive in your download folder;
+declining shows "Declined" on the iPhone. Details:
+[docs/INSTALL-ROOT.md](docs/INSTALL-ROOT.md).
 
 ## FAQ
 

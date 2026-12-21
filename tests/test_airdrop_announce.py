@@ -58,7 +58,7 @@ async def test_announcement_bursts_on_loopback():
     assert {const._TYPE_PTR, const._TYPE_SRV, const._TYPE_TXT, const._TYPE_A,
             const._TYPE_NSEC} <= types
     nsec = next(r for r in burst.answers() if r.type == const._TYPE_NSEC)
-    assert nsec.name == "multidrop-a1b2c3d4e5f6.local." and nsec.rdtypes == [const._TYPE_AAAA]
+    assert nsec.name == "multidrop-a1b2c3d4e5f6.local." and nsec.rdtypes == [const._TYPE_AAAA, const._TYPE_NSEC]
     srv = next(r for r in burst.answers() if r.type == const._TYPE_SRV)
     txt = next(r for r in burst.answers() if r.type == const._TYPE_TXT)
     assert srv.port == 8771 and f"flags={FLAGS}".encode() in txt.text

@@ -115,3 +115,73 @@ def test_archive_is_complete(tmp_path):
             f.write(body)
             assert archive.is_complete(f, 1 << 30) is expected
             assert f.tell() == len(body)        # left at the end, for more data
+
+
+async def raw_upload(port: int, head: bytes, parts: list[bytes], gap: float) -> int | None:
+    """Send `parts` with `gap` seconds between them; the HTTP status, or None
+    if the connection was closed without one."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    reader, writer = await asyncio.open_connection("127.0.0.1", port, ssl=ctx)
+    try:
+        writer.write(head)
+        for i, part in enumerate(parts):
+            if i:
+                await asyncio.sleep(gap)
+            writer.write(part)
+            await writer.drain()
+        line = await asyncio.wait_for(reader.readline(), 10)
+        return int(line.split()[1]) if line else None
+    finally:
+        writer.close()
+
+
+def chunked(data: bytes) -> bytes:
+    return f"{len(data):x}\r\n".encode() + data + b"\r\n"
+
+
+async def test_pause_in_the_middle_then_the_rest(receiver):
+    """A pause longer than END_WAIT in the middle is not the end: the check
+    finds half an archive and keeps reading."""
+    server, ask, inbox, events = receiver
+    video = bytes(range(256)) * 400
+    whole = dvzip(odc([("./IMG_0003.MOV", REG, video)]))
+    half = len(whole) // 2
+    assert await ask() == 200
+    head = (b"POST /Upload HTTP/1.1\r\nHost: pc\r\nContent-Type: application/x-dvzip\r\n"
+            b"Transfer-Encoding: chunked\r\n\r\n")
+    status = await raw_upload(server.port, head,
+                              [chunked(whole[:half]), chunked(whole[half:]) + b"0\r\n\r\n"],
+                              gap=srv.END_WAIT * 2)
+    assert status == 200
+    assert (inbox / "IMG_0003.MOV").read_bytes() == video
+
+
+async def test_content_length_body_that_stops_short_fails(receiver):
+    server, ask, inbox, events = receiver
+    whole = dvzip(odc([("./IMG_0004.MOV", REG, bytes(range(256)) * 400)]))
+    assert await ask() == 200
+    head = (b"POST /Upload HTTP/1.1\r\nHost: pc\r\nContent-Type: application/x-dvzip\r\n"
+            + f"Content-Length: {len(whole)}\r\n\r\n".encode())
+    assert await raw_upload(server.port, head, [whole[: len(whole) // 2]], gap=0) == 408
+    assert not (inbox / "IMG_0004.MOV").exists()
+
+
+async def test_sender_hangs_up_mid_upload(receiver):
+    server, ask, inbox, events = receiver
+    whole = dvzip(odc([("./IMG_0005.MOV", REG, bytes(range(256)) * 400)]))
+    assert await ask() == 200
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    _, writer = await asyncio.open_connection("127.0.0.1", server.port, ssl=ctx)
+    writer.write(b"POST /Upload HTTP/1.1\r\nHost: pc\r\nContent-Type: application/x-dvzip\r\n"
+                 b"Transfer-Encoding: chunked\r\n\r\n" + chunked(whole[: len(whole) // 2]))
+    await writer.drain()
+    writer.close()
+    for _ in range(50):                 # the receiver notices and cleans up
+        if events.of("failed") or events.of("session_done"):
+            break
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(srv.READ_IDLE + 0.3)
+    assert not (inbox / "IMG_0005.MOV").exists()
+    assert not list(inbox.glob("*.part")) and not list(inbox.glob("tmp*"))
