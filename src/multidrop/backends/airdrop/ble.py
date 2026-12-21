@@ -28,6 +28,7 @@ settings.
 
 from __future__ import annotations
 
+import secrets
 import sys
 
 APPLE = 0x004C
@@ -51,8 +52,10 @@ def payload(shape: str = "os26", hashes: bytes = bytes(8), tag: bytes = bytes(3)
 if sys.platform == "win32":
     from .ble_win import BleError, WinAdvertiser
 
-    def advertiser(shape: str = "os26", connectable: bool = False) -> WinAdvertiser:
-        return WinAdvertiser(APPLE, payload(shape))
+    def advertiser(shape: str = "published", connectable: bool = False) -> WinAdvertiser:
+        # The form both Windows AWDL programs woke iPhones with: random hashes
+        # (winawdl scripts/airdrop-beacon.ps1, mtdrop app/Mtdrop.App/BleWake.cs).
+        return WinAdvertiser(APPLE, payload(shape, hashes=secrets.token_bytes(8)))
 else:
     from multidrop.backends.quickshare.ble import BleAdvertiser, BleError
 

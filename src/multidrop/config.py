@@ -119,7 +119,9 @@ class AirDropConfig:
     # Sending: wake iPhones with Apple's BLE AirDrop advertisement first
     # (BlueZ over D-Bus as a normal user, like Quick Share's FE2C wake-up).
     ble: bool = True
-    ble_shape: str = "os26"        # or "published" (older iOS), see airdrop/ble.py
+    # "os26" or "published" (older iOS), see airdrop/ble.py. Windows: the form
+    # the Windows AWDL radio programs have woken iPhones with.
+    ble_shape: str = "published" if sys.platform == "win32" else "os26"
     ble_connectable: bool = False  # Apple's own adverts are connectable
     # Start AirDrop when `interface` appears and stop it when it goes, without
     # `enabled`. For Windows, where the interface exists only while an AWDL
