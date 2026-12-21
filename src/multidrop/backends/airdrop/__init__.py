@@ -1,6 +1,7 @@
-"""AirDrop backend (protocol side). Needs an AWDL interface (awdl0, provided
-by OWL as root); without it start() fails with a clear message. Everything
-above the radio is tested on loopback (tests/test_airdrop_loopback.py).
+"""AirDrop backend (protocol side). Needs an AWDL interface (awdl0: on Linux
+provided by OWL as root, on Windows by an AWDL radio program, see netif.py);
+without it start() fails with a clear message. Everything above the radio is
+tested on loopback (tests/test_airdrop_loopback.py).
 
 Based on omdrop-plugin by Brent Kearney (MIT), see THIRD_PARTY_NOTICES.md."""
 
@@ -19,7 +20,7 @@ from multidrop.config import Config
 from multidrop.core import (Backend, Device, EventHandler, OfferHandler, TransferError,
                             _noop_event)
 
-from . import client
+from . import client, netif
 from .server import AirDropServer
 
 log = logging.getLogger(__name__)
@@ -28,14 +29,10 @@ WAKE_RETRY = 0.5
 
 
 def interface_address(name: str) -> str | None:
-    """IPv6 link-local address of an interface as "fe80::…%name", or None."""
-    import ifaddr
-    for adapter in ifaddr.get_adapters():
-        if adapter.name == name:
-            for ip in adapter.ips:
-                if isinstance(ip.ip, tuple) and ip.ip[0].startswith("fe80:"):
-                    return f"{ip.ip[0]}%{name}"
-    return None
+    """IPv6 link-local address of an interface with its scope ("fe80::…%awdl0",
+    on Windows "fe80::…%<index>"), or None."""
+    found = netif.find(name)
+    return found.scoped if found else None
 
 
 
@@ -61,8 +58,7 @@ class AirDropBackend(Backend):
         self.identity = Identity.load_or_create(state, common_name="multidrop")
         id_file = state / "service-id"
         if self.ad.service_id == "mac":
-            mac = Path(f"/sys/class/net/{self.ad.interface}/address")
-            self.service_id = mac.read_text().strip().replace(":", "") if mac.exists() else ""
+            self.service_id = netif.mac(self.ad.interface)
         elif self.ad.service_id:
             self.service_id = self.ad.service_id
         else:
@@ -91,7 +87,7 @@ class AirDropBackend(Backend):
                 try:
                     await adv.start()
                     self._ble = adv
-                except ble.BleError as e:
+                except (ble.BleError, OSError) as e:
                     log.warning("AirDrop wake-up: %s", e)
             yield
         finally:
@@ -151,7 +147,8 @@ class AirDropBackend(Backend):
     async def discover(self, timeout: float = 4.0) -> list[Device]:
         from .mdns import browse
         addresses = self.ad.mdns_addresses or [self._bind()]
-        scope = None if self.ad.mdns_addresses else self.ad.interface
+        # Found addresses are link-local: they need our interface's scope.
+        scope = None if self.ad.mdns_addresses else addresses[0].partition("%")[2] or None
         async with self._wake():
             found = await browse(timeout, addresses, scope, exclude=self.service_id)
             # Keep the phone awake through the HTTPS handshake as well.
