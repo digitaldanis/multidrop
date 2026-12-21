@@ -36,64 +36,10 @@ jobs:
       - run: pytest -q
 
   radio:
-    # The AirDrop radio (native/): built and tested on Linux, where two of them
-    # send each other files without a Wi-Fi card, and cross-built for Windows.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: sudo apt-get install -y -qq ninja-build gcc-mingw-w64-x86-64-posix
-      - name: Build and test (address and undefined behaviour sanitizers)
-        run: |
-          export CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
-          cmake -S native -B build/native-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          ninja -C build/native-debug
-          ctest --test-dir build/native-debug --output-on-failure
-      - name: A whole AirDrop transfer between two computers (network namespaces)
-        run: |
-          cmake -S native -B build/native-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DMULTIDROP_TESTS=OFF
-          ninja -C build/native-linux
-          pip install -e .
-          sudo "$(which python)" native/awdl/tests/test_transfer.py \
-            build/native-linux/radio/multidrop-radio build/native-linux/awdl/multidrop-awdl
-      - name: For Windows
-        run: |
-          cmake -S native -B build/native-windows -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE=mingw-w64.cmake
-          ninja -C build/native-windows
-          mkdir build/native && cp build/native-windows/radio/multidrop-radio.exe \
-            build/native-windows/awdl/multidrop-awdl.exe build/native/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: radio-windows-programs
-          path: build/native
-
-  radio-windows:
-    # Its driver, service and setup program, then installed and tried.
-    needs: [radio]
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@v8
-        with:
-          name: radio-windows-programs
-          path: build/native
-      - run: pip install pyinstaller
-      - name: Build MultiDrop-AirDrop-Setup.exe
-        shell: pwsh
-        run: packaging/windows/radio/build.ps1
-      - name: Install, try and uninstall
-        timeout-minutes: 15
-        run: python packaging/windows/radio/test_installed.py
-      - uses: actions/upload-artifact@v7
-        with:
-          name: MultiDrop-AirDrop-windows
-          path: dist/MultiDrop-AirDrop-Setup.exe
+    # AirDrop's radio for Windows (native/): builds and tries it.
+    uses: ./.github/workflows/radio.yml
+    permissions:
+      contents: read
 
   mirror-windows:
     # AirPlay screen mirroring engine for the installer: doubletake with
