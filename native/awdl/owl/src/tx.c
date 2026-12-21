@@ -15,6 +15,8 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Modified for MultiDrop, 2026-12-21: unaligned fields are written as such.
  */
 
 #include <stdint.h>
@@ -278,7 +280,7 @@ int awdl_init_arpa_tlv(uint8_t *buf, const struct awdl_state *state) {
 	tlv->flags = 3;
 	tlv->name_length = (uint8_t) len;
 	memcpy(tlv->name, state->name, len);
-	*(uint16_t *) (tlv->name + len) = htobe16(AWDL_DNS_SHORT_LOCAL);
+	*(unaligned_u16 *) (tlv->name + len) = htobe16(AWDL_DNS_SHORT_LOCAL);
 
 	return sizeof(struct tl) + le16toh(tlv->length);
 }
@@ -356,7 +358,7 @@ int llc_init_awdl_hdr(uint8_t *buf) {
 
 int ieee80211_add_fcs(const uint8_t *start, uint8_t *end) {
 	uint32_t crc = crc32(start, end - start);
-	*(uint32_t *) end = htole32(crc);
+	*(unaligned_u32 *) end = htole32(crc);
 	return sizeof(uint32_t);
 }
 

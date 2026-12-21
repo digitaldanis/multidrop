@@ -58,6 +58,11 @@
  * @see buf_data
  * @see buf_len
  */
+/* Added for MultiDrop: fields in frames start at any address. */
+typedef uint16_t __attribute__((aligned(1), may_alias)) unaligned_u16;
+typedef uint32_t __attribute__((aligned(1), may_alias)) unaligned_u32;
+typedef uint64_t __attribute__((aligned(1), may_alias)) unaligned_u64;
+
 struct buf;
 
 /* TODO change interface: only return wire_error or 0, do not return length */

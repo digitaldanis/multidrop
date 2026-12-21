@@ -76,7 +76,7 @@ def pick(adapters, name: str, windows: bool | None = None) -> Interface | None:
         if not windows:
             sysfs = Path(f"/sys/class/net/{name}/address")
             if sysfs.exists():
-                mac = sysfs.read_text().strip().replace(":", "")
+                mac = sysfs.read_text().strip().replace(":", "") or mac
         return Interface(name, index, address, str(index) if windows else name, mac)
     return None
 

@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A whole AirDrop transfer through our own radio stack, without a Wi-Fi card.
+
+    sudo python3 test_transfer.py <multidrop-radio> <multidrop-awdl>
+
+Two computers, each a network namespace with nothing but its own `awdl0`:
+
+    MultiDrop A - awdl0 - multidrop-awdl - multidrop-radio
+                                                  |  "the air" (UDP)
+    MultiDrop B - awdl0 - multidrop-awdl - multidrop-radio
+
+The radios have no hardware, everything above them is what runs in real use:
+A finds B by mDNS over AWDL, asks, and sends files, which must arrive intact.
+"""
+
+import asyncio
+import hashlib
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[3] / "src"
+AIR = {"a": "47101:47102", "b": "47102:47101"}
+
+
+def config(name: str, folder: Path):
+    from multidrop.config import Config
+    cfg = Config(alias=name, state_dir=folder / "state", download_dir=folder / "inbox")
+    cfg.download_dir.mkdir(parents=True, exist_ok=True)
+    cfg.airdrop.ble = False
+    return cfg
+
+
+async def receive(folder: Path) -> None:
+    from multidrop.backends.airdrop import AirDropBackend
+
+    async def accept(offer):
+        return {f.id for f in offer.files}
+
+    def event(name, details):
+        if name == "session_done":
+            (folder / "done").touch()
+
+    backend = AirDropBackend(config("Receiver", folder))
+    await backend.start(accept, event)
+    print("receiver is up on", backend.server.host, backend.port, flush=True)
+    await asyncio.Event().wait()
+
+
+async def send(folder: Path, files: list[Path]) -> None:
+    from multidrop.backends.airdrop import AirDropBackend
+    backend = AirDropBackend(config("Sender", folder))
+    try:
+        for attempt in range(5):
+            begun = time.monotonic()
+            found = await backend.discover(4)
+            print(f"search {attempt + 1}: {[d.name for d in found]} "
+                  f"after {time.monotonic() - begun:.1f} s", flush=True)
+            if found:
+                break
+        device = next(d for d in found if d.name == "Receiver")
+        begun = time.monotonic()
+        await backend.send(device, files)
+        size = sum(f.stat().st_size for f in files)
+        seconds = time.monotonic() - begun
+        print(f"{size} bytes in {seconds:.1f} s = {size * 8 / seconds / 1e6:.1f} Mb/s", flush=True)
+    finally:
+        await backend.stop()
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main(radio: str, awdl: str) -> int:
+    folder = Path(tempfile.mkdtemp(prefix="multidrop-air-"))
+    running: list[subprocess.Popen] = []
+    logs = {}
+
+    def spawn(name: str, *args: str) -> subprocess.Popen:
+        logs[name] = folder / f"{name}.log"
+        with logs[name].open("w") as out:
+            p = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        running.append(p)
+        return p
+
+    def inside(side: str, *args: str) -> tuple[str, ...]:
+        return "ip", "netns", "exec", f"multidrop-{side}", *args
+
+    def python(*args: str) -> tuple[str, ...]:
+        return "env", f"PYTHONPATH={SRC}", sys.executable, "-u", __file__, *args
+
+    ok = False
+    try:
+        for side in "ab":
+            subprocess.run(["ip", "netns", "add", f"multidrop-{side}"], check=True)
+            subprocess.run([*inside(side, "ip", "link", "set", "lo", "up")], check=True)
+            sock = str(folder / f"{side}.sock")
+            spawn(f"radio-{side}", radio, "serve", "--card", "loopback", "--channel", "44",
+                  "--air", AIR[side], "--name", sock, "--max-seconds", "180")
+            spawn(f"awdl-{side}", *inside(side, awdl, "-c", "44", "-S", "intersect", "-p", sock))
+        time.sleep(3)
+        files = []
+        for name, size in (("photo.jpg", 3_000_000), ("Grüße.txt", 30), ("empty", 0)):
+            path = folder / name
+            path.write_bytes(random.Random(name).randbytes(size))
+            files.append(path)
+        spawn("receiver", *inside("b", *python("--receive", str(folder / "b"))))
+        time.sleep(3)
+        sender = spawn("sender", *inside("a", *python("--send", str(folder / "a"), *map(str, files))))
+        sender.wait(150)
+        time.sleep(1)
+        inbox = folder / "b" / "inbox"
+        ok = sender.returncode == 0 and all(
+            (inbox / f.name).is_file() and digest(inbox / f.name) == digest(f) for f in files)
+    finally:
+        for p in reversed(running):
+            p.terminate()
+        codes = [p.wait(15) for p in running]
+        for side in "ab":
+            subprocess.run(["ip", "netns", "del", f"multidrop-{side}"], check=False)
+        for name, log in logs.items():
+            lines = log.read_text(errors="replace").splitlines()
+            print(f"--- {name}", *lines[-(8 if ok else 40):], sep="\n")
+    clean = codes[:4] == [0] * 4 and not any("Sanitizer" in log.read_text(errors="replace") for log in logs.values())
+    shutil.rmtree(folder)
+    print("transfer:", "ok" if ok else "FAILED", "| clean end:", "ok" if clean else f"FAILED {codes}")
+    return 0 if ok and clean else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--receive":
+        asyncio.run(receive(Path(sys.argv[2])))
+    elif sys.argv[1] == "--send":
+        asyncio.run(send(Path(sys.argv[2]), [Path(p) for p in sys.argv[3:]]))
+    elif os.geteuid():
+        sys.exit("needs root, for the network namespaces")
+    else:
+        sys.exit(main(sys.argv[1], sys.argv[2]))

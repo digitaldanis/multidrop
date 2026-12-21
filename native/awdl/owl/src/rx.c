@@ -20,6 +20,8 @@
  * received frames are dated with the radiotap TSFT when built with
  * OWL_RADIOTAP_TSFT_IS_HOST_CLOCK (F-022), and the peer's channel sequence
  * is logged at INFO (F-031).
+ *
+ * Modified for MultiDrop, 2026-12-21: unaligned fields are read as such.
  */
 
 #include <string.h>
@@ -457,7 +459,7 @@ static int radiotap_parse(const struct buf *frame, signed char *rssi, uint8_t *f
 			switch (iter.this_arg_index) {
 				case IEEE80211_RADIOTAP_TSFT: /* https://www.radiotap.org/fields/TSFT.html */
 					if (tsft)
-						*tsft = le64toh(*(uint64_t *) iter.this_arg);
+						*tsft = le64toh(*(unaligned_u64 *) iter.this_arg);
 					break;
 				case IEEE80211_RADIOTAP_FLAGS:
 					if (flags)

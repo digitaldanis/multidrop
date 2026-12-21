@@ -15,6 +15,8 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Modified for MultiDrop, 2026-12-21: awdl_election_run frees its iterator.
  */
 
 #include <string.h>
@@ -102,6 +104,7 @@ void awdl_election_run(struct awdl_election_state *state, const struct awdl_peer
 		/* accept: otherwise */
 		master_state = peer_state;
 	}
+	awdl_peers_it_free(it);
 
 	if (state != master_state) { /* adopt new master */
 		state->master_addr = master_state->master_addr;

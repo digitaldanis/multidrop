@@ -15,6 +15,8 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Modified for MultiDrop, 2026-12-21: unaligned fields are read and written as such.
  */
 
 #include <string.h>
@@ -90,28 +92,28 @@ int write_u8(struct buf *buf, int offset, uint8_t value) {
 int write_le16(struct buf *buf, int offset, uint16_t value) {
 	if (offset < 0 || offset + 2 > buf->len)
 		return OUT_OF_BOUNDS;
-	*(uint16_t *) (buf->data + offset) = htole16(value);
+	*(unaligned_u16 *) (buf->data + offset) = htole16(value);
 	return 2;
 }
 
 int write_be16(struct buf *buf, int offset, uint16_t value) {
 	if (offset < 0 || offset + 2 > buf->len)
 		return OUT_OF_BOUNDS;
-	*(uint16_t *) (buf->data + offset) = htobe16(value);
+	*(unaligned_u16 *) (buf->data + offset) = htobe16(value);
 	return 2;
 }
 
 int write_le32(struct buf *buf, int offset, uint32_t value) {
 	if (offset < 0 || offset + 4 > buf->len)
 		return OUT_OF_BOUNDS;
-	*(uint32_t *) (buf->data + offset) = htole32(value);
+	*(unaligned_u32 *) (buf->data + offset) = htole32(value);
 	return 4;
 }
 
 int write_be32(struct buf *buf, int offset, uint32_t value) {
 	if (offset < 0 || offset + 4 > buf->len)
 		return OUT_OF_BOUNDS;
-	*(uint32_t *) (buf->data + offset) = htobe32(value);
+	*(unaligned_u32 *) (buf->data + offset) = htobe32(value);
 	return 4;
 }
 
@@ -141,7 +143,7 @@ int read_le16(const struct buf *buf, int offset, uint16_t *value) {
 	if (offset < 0 || offset + 2 > buf->len)
 		return OUT_OF_BOUNDS;
 	if (value)
-		*value = le16toh(*(uint16_t *) (buf->data + offset));
+		*value = le16toh(*(unaligned_u16 *) (buf->data + offset));
 	return 2;
 }
 
@@ -149,7 +151,7 @@ int read_be16(const struct buf *buf, int offset, uint16_t *value) {
 	if (offset < 0 || offset + 2 > buf->len)
 		return OUT_OF_BOUNDS;
 	if (value)
-		*value = be16toh(*(uint16_t *) (buf->data + offset));
+		*value = be16toh(*(unaligned_u16 *) (buf->data + offset));
 	return 2;
 }
 
@@ -157,7 +159,7 @@ int read_le32(const struct buf *buf, int offset, uint32_t *value) {
 	if (offset < 0 || offset + 4 > buf->len)
 		return OUT_OF_BOUNDS;
 	if (value)
-		*value = le32toh(*(uint32_t *) (buf->data + offset));
+		*value = le32toh(*(unaligned_u32 *) (buf->data + offset));
 	return 4;
 }
 
@@ -165,7 +167,7 @@ int read_be32(const struct buf *buf, int offset, uint32_t *value) {
 	if (offset < 0 || offset + 4 > buf->len)
 		return OUT_OF_BOUNDS;
 	if (value)
-		*value = be32toh(*(uint32_t *) (buf->data + offset));
+		*value = be32toh(*(unaligned_u32 *) (buf->data + offset));
 	return 4;
 }
 
