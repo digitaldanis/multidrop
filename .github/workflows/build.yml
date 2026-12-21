@@ -63,15 +63,30 @@ jobs:
       - name: doubletake's Windows-specific tests
         working-directory: build/doubletake-src
         run: go test ./internal/daemon/... ./internal/airplay/ -run "TCP|ListenControl|Client|D3D11|Windows|HWAccel|EncoderSelection|RunRejectsSecond"
+      # The 540 MB installer comes from gstreamer.freedesktop.org, which often
+      # ends downloads early or answers 503. Keep it in the Actions cache, keyed
+      # by version and checksum, so most builds don't need the server at all.
+      - name: GStreamer installer from the cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/gstreamer-setup.exe
+          key: gstreamer-${{ env.GST_VERSION }}-${{ env.GST_SHA256 }}
       - name: GStreamer runtime (checksum pinned)
         shell: pwsh
         run: |
           $url = "https://gstreamer.freedesktop.org/data/pkg/windows/$env:GST_VERSION/msvc/gstreamer-1.0-msvc-x86_64-$env:GST_VERSION.exe"
-          # The server sometimes ends the download early: try a few times.
           $file = "$env:RUNNER_TEMP\gstreamer-setup.exe"
-          foreach ($try in 1..5) {
-            try { Invoke-WebRequest $url -OutFile $file; break }
-            catch { if ($try -eq 5) { throw } ; Write-Host "download attempt $try failed: $_"; Start-Sleep -Seconds (10 * $try) }
+          $cached = (Test-Path $file) -and (Get-FileHash $file -Algorithm SHA256).Hash -eq $env:GST_SHA256
+          if (-not $cached) {
+            # It supports ranges: curl carries on where the last attempt stopped.
+            foreach ($try in 1..12) {
+              curl.exe -sS -L --fail -C - --connect-timeout 30 -o $file $url
+              if ($LASTEXITCODE -eq 0) { break }
+              if ($try -eq 12) { throw "GStreamer download failed: curl $LASTEXITCODE" }
+              $wait = [Math]::Min(20 * $try, 120)
+              Write-Host "download attempt $try stopped (curl $LASTEXITCODE) at $((Get-Item $file -ErrorAction SilentlyContinue).Length) bytes, resuming in $wait s"
+              Start-Sleep -Seconds $wait
+            }
           }
           if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $env:GST_SHA256) { throw "GStreamer checksum mismatch" }
           $p = Start-Process "$env:RUNNER_TEMP\gstreamer-setup.exe" -Wait -PassThru -ArgumentList `
