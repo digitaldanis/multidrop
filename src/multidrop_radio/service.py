@@ -206,6 +206,8 @@ def _check() -> int:
 
 
 def main() -> int:
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(errors="backslashreplace")       # names in any language
     args = sys.argv[1:]
     if args == ["--give-back"]:
         system = _windows(echo=True)

@@ -129,7 +129,7 @@ jobs:
           path: build/mirror
 
   windows:
-    needs: [mirror-windows]
+    needs: [mirror-windows, radio]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -140,13 +140,17 @@ jobs:
         with:
           name: mirror-windows
           path: build/mirror
+      - uses: actions/download-artifact@v8
+        with:
+          name: MultiDrop-AirDrop-windows
+          path: dist
       - run: pip install ".[windows]" pyinstaller
       - name: Build MultiDrop.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name MultiDrop
           --icon data/icons/multidrop.ico
           --add-data "data/icons/multidrop.png;data/icons"
-          --collect-all multidrop --collect-all zeroconf --collect-all soundcard --collect-all webview
+          --collect-all multidrop --collect-all multidrop_radio --collect-all zeroconf --collect-all soundcard --collect-all webview
           --hidden-import pystray._win32
           packaging/windows/launch.py
       - name: Self-test (starts Quick Share + LocalSend, checks the API)
@@ -196,7 +200,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-linux, test-windows, windows, deb]
+    needs: [test-linux, test-windows, windows, deb, radio]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -211,6 +215,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: MultiDrop-windows
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: MultiDrop-AirDrop-windows
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MultiDrop-radio-*
+          merge-multiple: true
           path: dist
       - name: Linux bundle
         run: |
@@ -294,6 +307,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: MultiDrop-deb
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MultiDrop-radio-*
+          merge-multiple: true
           path: dist
       - name: Update and sign the repository
         env:
