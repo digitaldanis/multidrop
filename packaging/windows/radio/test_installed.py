@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))
+os.environ.pop("PSModulePath", None)        # PowerShell 7's keeps Windows' own from working
 
 from multidrop_radio import cards, pipe  # noqa: E402
 
