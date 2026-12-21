@@ -150,7 +150,7 @@ Recommends: network-manager, pkexec | policykit-1, curl,
 Description: AirDrop, Quick Share, LocalSend and AirPlay for Linux
  Share files, your screen and audio with phones, Macs and TVs nearby:
  Quick Share (Android, Samsung), LocalSend, browser download via QR code,
- AirDrop (supported Wi-Fi cards with omdrop-owl), AirPlay screen mirroring
+ AirDrop (supported Wi-Fi cards, with Owly), AirPlay screen mirroring
  (doubletake, fetched with multidrop-fetch-doubletake) and AirPlay audio
  (PipeWire). GTK desktop app with a top bar menu, CLI and background service.
 EOF
