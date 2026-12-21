@@ -23,6 +23,8 @@ from multidrop.backends import create_backends
 from multidrop.config import Config
 from multidrop.core import Backend, Device, IncomingOffer, PinRequired, TransferError
 
+from .airdrop import AirDropControl
+
 log = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL = 0.25   # seconds between progress events per file
@@ -90,6 +92,7 @@ class Daemon:
         self._discovery: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self._job_tasks: dict[str, asyncio.Task] = {}
+        self.airdrop = AirDropControl(self)
         self.share = None                  # running WebShare, if any
         self.selection: list[str] = []     # files handed over to send from the UI
         self._share_cleanup: Path | None = None
@@ -113,9 +116,11 @@ class Daemon:
         if not self.backends:
             raise TransferError("no protocol could be started: " + "; ".join(failed.values()))
         self.emit("started", protocols=self.status()["protocols"], failed=failed)
+        self.airdrop.start()
 
     async def stop(self) -> None:
         await self.stop_share("daemon stopped")
+        await self.airdrop.close()
         for t in list(self._tasks):
             t.cancel()
         for p in list(self.offers.values()):
@@ -132,7 +137,8 @@ class Daemon:
                 "download_dir": str(self.config.download_dir),
                 "accept": self.config.daemon.accept,
                 "prefer": self.config.prefer,
-                "protocols": {n: {"port": b.port} for n, b in self.backends.items()}}
+                "protocols": {n: {"port": b.port} for n, b in self.backends.items()},
+                "airdrop": self.airdrop.status()}
 
     def select(self, paths: list[Path]) -> None:
         """Add files to send (Windows Explorer's "Send to"); the UI picks the device."""

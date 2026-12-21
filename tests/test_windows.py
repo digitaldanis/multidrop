@@ -231,13 +231,31 @@ def test_desktop_api_speakers(tmp_path):
 
 def test_firewall_rule_any_network_local_devices_only():
     from multidrop import winshell
-    *deletes, tcp, udp = winshell.firewall_commands([53320, 53317, 53317], [5353])
-    assert [d[-1] for d in deletes] == ["name=MultiDrop (local network)", "name=MultiDrop"]
+    *deletes, tcp, udp, link_tcp, link_udp = winshell.firewall_commands(
+        [53320, 53317, 53317], [5353])
+    assert [d[-1] for d in deletes] == ["name=MultiDrop (local network)",
+                                        "name=MultiDrop (link-local)", "name=MultiDrop"]
     for rule in (tcp, udp):
         # Most Wi-Fis count as "public" on Windows; the subnet keeps the internet out.
         assert "profile=any" in rule and "remoteip=localsubnet" in rule and "dir=in" in rule
+    for rule in (link_tcp, link_udp):
+        # AirDrop over awdl0: iPhones have link-local addresses only.
+        assert "name=MultiDrop (link-local)" in rule and "remoteip=fe80::/64" in rule
+        assert "profile=any" in rule and "dir=in" in rule
     assert "protocol=TCP" in tcp and "localport=53317,53320" in tcp
     assert "protocol=UDP" in udp and "localport=5353" in udp
+    assert "localport=53317,53320" in link_tcp and "localport=5353" in link_udp
+
+
+def test_only_airdrop_needs_the_link_local_rule(monkeypatch):
+    """Installs from before 0.3 have one rule: asked again only with a radio."""
+    from multidrop import winshell
+
+    def run(args):
+        return subprocess.CompletedProcess(args, int("link-local" in args[-1]))
+    monkeypatch.setattr(winshell, "_run", run)
+    assert winshell.firewall_rule_present()
+    assert not winshell.firewall_rule_present(airdrop=True)
 
 
 def test_allow_network_ignores_missing_old_rules(monkeypatch):
@@ -249,7 +267,8 @@ def test_allow_network_ignores_missing_old_rules(monkeypatch):
         return subprocess.CompletedProcess(args, 1 if args[3] == "delete" else 0, "", "")
     monkeypatch.setattr(winshell, "_run", run)
     assert winshell.allow_network([53317], [5353]) == 0
-    assert [a[3] for a in ran] == ["delete", "delete", "add", "add"]
+    # local-network rule, link-local rule, pre-0.2 rule; then TCP+UDP for both rules
+    assert [a[3] for a in ran] == ["delete"] * 3 + ["add"] * 4
     monkeypatch.setattr(winshell, "_run", lambda args: subprocess.CompletedProcess(args, 1))
     assert winshell.allow_network([53317], [5353]) == 1
 
@@ -261,13 +280,13 @@ def test_elevated_start_allows_configured_ports(monkeypatch, tmp_path):
     cfg = tmp_path / "c.toml"
     cfg.write_text("[localsend]\nport = 40001\nshare_port = 40002\n[quickshare]\nport = 40003\n")
     assert windows.main(["--allow-network", "--config", str(cfg)]) == 0
-    assert calls == [([40001, 40003, 40002], [53317, 5353])]
+    assert calls == [([40001, 40003, 40002, *range(8771, 8776)], [53317, 5353])]
 
 
 def test_network_access_asks_only_once(monkeypatch, make_config):
     from multidrop import windows, winshell
     requests = []
-    monkeypatch.setattr(winshell, "firewall_rule_present", lambda: False)
+    monkeypatch.setattr(winshell, "firewall_rule_present", lambda airdrop: False)
     monkeypatch.setattr(winshell, "request_network_access",
                         lambda args: requests.append(args) or False)
     access = windows.NetworkAccess(make_config("winpc"), ["--config", "x.toml"])

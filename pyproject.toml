@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "multidrop"
-version = "0.2.3"
+version = "0.3.0"
 description = "AirDrop, Quick Share, LocalSend and AirPlay in one app for Windows and Linux"
 requires-python = ">=3.11"
 readme = "README.md"
@@ -30,6 +30,8 @@ dependencies = [
     "protobuf>=7.35",
     "zeroconf>=0.130",
     "dbus-fast>=2.0; sys_platform == 'linux'",
+    # AirDrop's Bluetooth wake-up advertisement (backends/airdrop/ble_win.py)
+    "winrt-Windows.Devices.Bluetooth.Advertisement>=3.0; sys_platform == 'win32'",
     "segno>=1.5",
 ]
 

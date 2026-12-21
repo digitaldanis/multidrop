@@ -19,24 +19,20 @@ no contact, which a receiver set to "Everyone" accepts ("Contacts Only"
 cannot work). The tag bytes are zero too.
 
 Own implementation from these published facts (omdrop-awdl's
-ble-airdrop-adv.py is GPL-2.0-only and is not used). Runs through BlueZ over
-D-Bus as a normal user, adapter settings are never touched.
+ble-airdrop-adv.py is GPL-2.0-only and is not used). Linux: through BlueZ
+over D-Bus (ble_bluez.py). Windows: through the system's Bluetooth LE
+publisher (ble_win.py). Both run as a normal user and never touch adapter
+settings.
 """
 
-# No "from __future__ import annotations": dbus-fast reads the D-Bus
-# signatures from the annotations at runtime.
-import logging
 
-from dbus_fast import PropertyAccess, Variant
-from dbus_fast.service import dbus_property
+from __future__ import annotations
 
-from multidrop.backends.quickshare.ble import Advertisement, BleAdvertiser, BleError
-
-log = logging.getLogger(__name__)
+import secrets
+import sys
 
 APPLE = 0x004C
 AIRDROP_TLV = 0x05
-OBJECT_PATH = "/org/multidrop/airdrop/advertisement0"
 SHAPES = ("os26", "published")
 
 
@@ -53,18 +49,19 @@ def payload(shape: str = "os26", hashes: bytes = bytes(8), tag: bytes = bytes(3)
     return bytes([AIRDROP_TLV, len(body)]) + body
 
 
-class _AirDropAdvertisement(Advertisement):
-    def __init__(self, value: bytes, connectable: bool):
-        super().__init__(connectable)
-        self._value = value
+if sys.platform == "win32":
+    from .ble_win import BleError, WinAdvertiser
 
-    @dbus_property(access=PropertyAccess.READ)
-    def ManufacturerData(self) -> "a{qv}":  # noqa: N802,F821
-        return {APPLE: Variant("ay", self._value)}
+    def advertiser(shape: str = "published", connectable: bool = False) -> WinAdvertiser:
+        # The form both Windows AWDL programs woke iPhones with: random hashes
+        # (winawdl scripts/airdrop-beacon.ps1, mtdrop app/Mtdrop.App/BleWake.cs).
+        return WinAdvertiser(APPLE, payload(shape, hashes=secrets.token_bytes(8)))
+else:
+    from multidrop.backends.quickshare.ble import BleAdvertiser, BleError
 
-
-def advertiser(shape: str = "os26", connectable: bool = False) -> BleAdvertiser:
-    return BleAdvertiser(_AirDropAdvertisement(payload(shape), connectable), OBJECT_PATH)
+    def advertiser(shape: str = "os26", connectable: bool = False) -> BleAdvertiser:
+        from .ble_bluez import advertisement
+        return advertisement(APPLE, payload(shape), connectable)
 
 
 __all__ = ["advertiser", "payload", "BleError", "SHAPES"]

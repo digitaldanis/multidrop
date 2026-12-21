@@ -6,8 +6,6 @@ session bus."""
 import asyncio
 import json
 import os
-import shutil
-import subprocess
 
 import aiohttp
 import pytest
@@ -235,19 +233,6 @@ async def test_accept_all_policy(daemon_cfg, tmp_path):
 
 
 # -- notifications on a private session bus --------------------------------
-
-@pytest.fixture
-def private_bus(tmp_path):
-    if not shutil.which("dbus-daemon"):
-        pytest.skip("dbus-daemon not installed")
-    proc = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address",
-                             f"--address=unix:path={tmp_path}/bus"],
-                            stdout=subprocess.PIPE, text=True)
-    address = proc.stdout.readline().strip()
-    yield address
-    proc.terminate()
-    proc.wait(5)
-
 
 async def test_notification_accepts_offer(private_bus, daemon_cfg, tmp_path):
     from fake_notifications import FakeNotifications

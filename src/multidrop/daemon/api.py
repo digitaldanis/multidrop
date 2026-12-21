@@ -13,6 +13,8 @@ The same aiohttp app is served twice:
 Endpoints:
   GET  /api/status                 alias, ports, accept policy
   GET  /api/devices[?refresh=1]    devices grouped by name, protocols by preference
+  GET  /api/airdrop                AirDrop state and what this computer can do
+  POST /api/airdrop                {"on": true, "minutes": 1..60} or {"on": false}
   GET  /api/airplay[?timeout=3]     AirPlay receivers: name, ip, model, screen, audio
   GET  /api/offers                 pending incoming offers
   POST /api/offers/{id}            {"accept": true|false, "files": [ids]?}; files
@@ -96,7 +98,7 @@ async def guard(request: web.Request, handler):
 
 async def _static(request: web.Request) -> web.StreamResponse:
     name = request.match_info.get("name") or "index.html"
-    if name not in ("index.html", "app.js", "style.css"):
+    if name not in ("index.html", "app.js", "style.css", "icon.svg"):
         raise web.HTTPNotFound()
     resp = web.FileResponse(WEB_DIR / name)
     resp.headers["Content-Security-Policy"] = CSP
@@ -122,6 +124,28 @@ async def devices(request: web.Request) -> web.Response:
     if request.query.get("refresh"):
         await d.discover(_timeout(request, 15))
     return web.json_response(d.device_groups())
+
+
+async def airdrop_get(request: web.Request) -> web.Response:
+    return web.json_response(await request.app[DAEMON].airdrop.check())
+
+
+async def airdrop_set(request: web.Request) -> web.Response:
+    control = request.app[DAEMON].airdrop
+    body = await _json_body(request)
+    if not isinstance(body.get("on"), bool):
+        return _json_error(400, "on must be true or false")
+    minutes = body.get("minutes", 10)
+    if not isinstance(minutes, int) or isinstance(minutes, bool):
+        return _json_error(400, "minutes: a whole number")
+    try:
+        # Shielded: a closed browser tab must not leave the radio half started.
+        return web.json_response(await asyncio.shield(
+            control.turn_on(minutes) if body["on"] else control.turn_off()))
+    except ValueError as e:
+        return _json_error(400, str(e))
+    except TransferError as e:
+        return _json_error(409, str(e))
 
 
 async def airplay(request: web.Request) -> web.Response:
@@ -390,9 +414,11 @@ def build_app(daemon: Daemon, token: str) -> web.Application:
     app.on_shutdown.append(end_streams)
     app.add_routes([
         web.get("/", _static),
-        web.get("/{name:(app\\.js|style\\.css)}", _static),
+        web.get("/{name:(app\\.js|style\\.css|icon\\.svg)}", _static),
         web.get("/api/status", status),
         web.get("/api/devices", devices),
+        web.get("/api/airdrop", airdrop_get),
+        web.post("/api/airdrop", airdrop_set),
         web.get("/api/airplay", airplay),
         web.get("/api/offers", offers),
         web.post("/api/offers/{id}", answer_offer),

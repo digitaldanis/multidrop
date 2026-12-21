@@ -188,12 +188,8 @@ if gnome && have gnome-extensions; then
     echo "      Without it the window works, closing it ends the app."
   fi
 fi
-if [ ! -x /usr/lib/omdrop/omdrop-discoverable ]; then
-  echo "note: AirDrop needs omdrop-owl (root install, see docs/INSTALL-ROOT.md)."
-  case $family in
-    debian) echo "      tools/build-omdrop-owl.sh, then: sudo apt install ./build/airdrop/omdrop-owl_*.deb" ;;
-    *) echo "      Build from https://github.com/t4t5/omdrop-owl (its README)." ;;
-  esac
+if ! have owly && [ ! -x /usr/lib/omdrop/omdrop-discoverable ]; then
+  echo "note: for AirDrop run tools/install-airdrop.sh once (see docs/AIRDROP.md)."
   echo "      Quick Share and LocalSend work without it."
 fi
 

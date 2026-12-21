@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -96,7 +97,8 @@ class QuickShareConfig:
 
 @dataclass
 class AirDropConfig:
-    # Off by default: needs the AWDL radio (OWL, root, see docs/INSTALL-ROOT.md).
+    # Start with the daemon, on an interface that is always there. Normally
+    # off: the AirDrop switch brings interface and AirDrop up together.
     enabled: bool = False
     interface: str = "awdl0"
     port: int = 8771
@@ -106,8 +108,7 @@ class AirDropConfig:
     model: str = "MacBookPro18,3"
     mdns: bool = True
     # mDNS instance name. Empty = random, kept in state_dir. "mac" = the
-    # interface MAC as hex, which omdrop-owl's announcement helper uses (then
-    # set mdns = false and let the helper announce).
+    # interface MAC as hex, as Apple devices and omdrop-owl's helper do it.
     service_id: str = ""
     # Addresses for mDNS; empty = the bind address.
     mdns_addresses: list[str] = field(default_factory=list)
@@ -115,11 +116,26 @@ class AirDropConfig:
     # every `announce_interval` seconds (0 = off), see airdrop/mdns.py.
     announce_interval: float = 3.0
     announce_burst: int = 3
+    announce_gap: float = 0.05
     # Sending: wake iPhones with Apple's BLE AirDrop advertisement first
     # (BlueZ over D-Bus as a normal user, like Quick Share's FE2C wake-up).
     ble: bool = True
-    ble_shape: str = "os26"        # or "published" (older iOS), see airdrop/ble.py
+    # "os26" or "published" (older iOS), see airdrop/ble.py. Windows: the form
+    # the Windows AWDL radio programs have woken iPhones with.
+    ble_shape: str = "published" if sys.platform == "win32" else "os26"
     ble_connectable: bool = False  # Apple's own adverts are connectable
+    # Keep the advertisement on this many seconds after the last search or
+    # send: iPhones announce 2-50 s after they first see it (mtdrop FINDINGS
+    # F-028, winawdl DESIGN-NOTES "Sending"), longer than one 3 s search.
+    # Windows only for now; Linux keeps stopping it after each search.
+    ble_linger: float = 30.0 if sys.platform == "win32" else 0.0
+    # Start AirDrop when `interface` appears and stop it when it goes, without
+    # `enabled` or the AirDrop switch: for radio programs that bring it up by
+    # themselves (docs/AIRDROP.md). On by default on Windows.
+    follow: bool = sys.platform == "win32"
+    # When the radio needs channel 6, 44 or 149 and the Wi-Fi is on another
+    # one: move to the same network on one of them while AirDrop is on.
+    switch_channel: bool = True
 
 
 @dataclass

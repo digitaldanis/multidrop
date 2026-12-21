@@ -1,6 +1,7 @@
-"""AirDrop backend (protocol side). Needs an AWDL interface (awdl0, provided
-by OWL as root); without it start() fails with a clear message. Everything
-above the radio is tested on loopback (tests/test_airdrop_loopback.py).
+"""AirDrop backend (protocol side). Needs an AWDL interface (awdl0: on Linux
+provided by OWL as root, on Windows by an AWDL radio program, see netif.py);
+without it start() fails with a clear message. Everything above the radio is
+tested on loopback (tests/test_airdrop_loopback.py).
 
 Based on omdrop-plugin by Brent Kearney (MIT), see THIRD_PARTY_NOTICES.md."""
 
@@ -19,7 +20,7 @@ from multidrop.config import Config
 from multidrop.core import (Backend, Device, EventHandler, OfferHandler, TransferError,
                             _noop_event)
 
-from . import client
+from . import client, netif
 from .server import AirDropServer
 
 log = logging.getLogger(__name__)
@@ -28,14 +29,10 @@ WAKE_RETRY = 0.5
 
 
 def interface_address(name: str) -> str | None:
-    """IPv6 link-local address of an interface as "fe80::…%name", or None."""
-    import ifaddr
-    for adapter in ifaddr.get_adapters():
-        if adapter.name == name:
-            for ip in adapter.ips:
-                if isinstance(ip.ip, tuple) and ip.ip[0].startswith("fe80:"):
-                    return f"{ip.ip[0]}%{name}"
-    return None
+    """IPv6 link-local address of an interface with its scope ("fe80::…%awdl0",
+    on Windows "fe80::…%<index>"), or None."""
+    found = netif.find(name)
+    return found.scoped if found else None
 
 
 
@@ -61,8 +58,7 @@ class AirDropBackend(Backend):
         self.identity = Identity.load_or_create(state, common_name="multidrop")
         id_file = state / "service-id"
         if self.ad.service_id == "mac":
-            mac = Path(f"/sys/class/net/{self.ad.interface}/address")
-            self.service_id = mac.read_text().strip().replace(":", "") if mac.exists() else ""
+            self.service_id = netif.mac(self.ad.interface)
         elif self.ad.service_id:
             self.service_id = self.ad.service_id
         else:
@@ -74,16 +70,23 @@ class AirDropBackend(Backend):
         self._http: aiohttp.ClientSession | None = None
         self._ble = None
         self._ble_users = 0
+        self._ble_stop: asyncio.Task | None = None   # pending linger stop
 
     @contextlib.asynccontextmanager
     async def _wake(self):
         """BLE AirDrop advertisement while discovering/sending, so iPhones
-        publish themselves; shared by concurrent users. Failing BLE is only
-        a warning (the receiver may be awake anyway)."""
+        publish themselves; shared by concurrent users. It stays on for
+        `ble_linger` seconds after the last user, so back-to-back searches
+        keep one advertisement and an iPhone that announces late (2-50 s
+        after it first sees it) is still caught by the next search. Failing
+        BLE is only a warning (the receiver may be awake anyway)."""
         if not self.ad.ble:
             yield
             return
         self._ble_users += 1
+        if self._ble_stop is not None:      # reuse the lingering advertisement
+            self._ble_stop.cancel()
+            self._ble_stop = None
         try:
             if self._ble is None:
                 from . import ble
@@ -91,14 +94,23 @@ class AirDropBackend(Backend):
                 try:
                     await adv.start()
                     self._ble = adv
-                except ble.BleError as e:
+                except (ble.BleError, OSError) as e:
                     log.warning("AirDrop wake-up: %s", e)
             yield
         finally:
             self._ble_users -= 1
             if self._ble_users == 0 and self._ble is not None:
-                ble_adv, self._ble = self._ble, None
-                await ble_adv.stop()
+                if self.ad.ble_linger > 0:
+                    self._ble_stop = asyncio.ensure_future(self._stop_ble(self.ad.ble_linger))
+                else:
+                    await self._stop_ble()
+
+    async def _stop_ble(self, after: float = 0) -> None:
+        if after:
+            await asyncio.sleep(after)
+        if self._ble_users == 0 and self._ble is not None:
+            ble_adv, self._ble = self._ble, None
+            await ble_adv.stop()
 
     @property
     def port(self) -> int:
@@ -111,7 +123,7 @@ class AirDropBackend(Backend):
         if addr is None:
             raise TransferError(
                 f"AirDrop: no interface {self.ad.interface} (the AWDL radio is not "
-                "running, see docs/INSTALL-ROOT.md); AirDrop stays off")
+                "running, see docs/AIRDROP.md)")
         return addr
 
     @property
@@ -134,10 +146,16 @@ class AirDropBackend(Backend):
             from .mdns import Publisher
             self._publisher = Publisher(self.ad.mdns_addresses or [host],
                                         interval=self.ad.announce_interval,
-                                        burst=self.ad.announce_burst)
+                                        burst=self.ad.announce_burst,
+                                        gap=self.ad.announce_gap)
             await self._publisher.start(self.service_id, server.port)
 
     async def stop(self) -> None:
+        if self._ble_stop is not None:
+            self._ble_stop.cancel()
+            self._ble_stop = None
+        self._ble_users = 0
+        await self._stop_ble()
         if self._publisher is not None:
             await self._publisher.stop()
             self._publisher = None
@@ -151,7 +169,8 @@ class AirDropBackend(Backend):
     async def discover(self, timeout: float = 4.0) -> list[Device]:
         from .mdns import browse
         addresses = self.ad.mdns_addresses or [self._bind()]
-        scope = None if self.ad.mdns_addresses else self.ad.interface
+        # Found addresses are link-local: they need our interface's scope.
+        scope = None if self.ad.mdns_addresses else addresses[0].partition("%")[2] or None
         async with self._wake():
             found = await browse(timeout, addresses, scope, exclude=self.service_id)
             # Keep the phone awake through the HTTPS handshake as well.

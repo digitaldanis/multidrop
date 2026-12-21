@@ -107,6 +107,7 @@ async def test_wake_around_send_and_discover(make_config, monkeypatch, tmp_path)
         cfg.airdrop.mdns = False
         cfg.airdrop.mdns_addresses = ["127.0.0.1"]
     a_cfg.airdrop.ble = True
+    a_cfg.airdrop.ble_linger = 0        # stop at once; the linger has its own test
     a, b = AirDropBackend(a_cfg), AirDropBackend(b_cfg)
 
     async def accept_all(offer):
@@ -144,6 +145,7 @@ async def test_discover_keeps_ble_awake_during_https(make_config, monkeypatch):
     from multidrop.backends.airdrop import client, mdns
     cfg = make_config("pc")
     cfg.airdrop.ble = True
+    cfg.airdrop.ble_linger = 0
     cfg.airdrop.mdns_addresses = ["127.0.0.1"]
     a = AirDropBackend(cfg)
     monkeypatch.setattr(ble, "advertiser", FakeAdvertiser)
@@ -163,3 +165,28 @@ async def test_discover_keeps_ble_awake_during_https(make_config, monkeypatch):
         assert a._ble is None
     finally:
         await a.stop()
+
+
+async def test_ble_lingers_between_searches(make_config, monkeypatch):
+    """Back-to-back searches keep one advertisement; it stops `ble_linger`
+    seconds after the last one, or at once when the backend stops."""
+    cfg = make_config("pc")
+    cfg.airdrop.ble = True
+    cfg.airdrop.ble_linger = 0.3
+    a = AirDropBackend(cfg)
+    monkeypatch.setattr(ble, "advertiser", FakeAdvertiser)
+    FakeAdvertiser.starts = FakeAdvertiser.stops = 0
+    try:
+        async with a._wake():
+            pass
+        async with a._wake():           # within the linger: the same advertisement
+            pass
+        assert (FakeAdvertiser.starts, FakeAdvertiser.stops) == (1, 0) and a._ble is not None
+        await asyncio.sleep(0.5)
+        assert FakeAdvertiser.stops == 1 and a._ble is None
+        async with a._wake():
+            pass
+        assert a._ble is not None
+    finally:
+        await a.stop()
+    assert a._ble is None and (FakeAdvertiser.starts, FakeAdvertiser.stops) == (2, 2)

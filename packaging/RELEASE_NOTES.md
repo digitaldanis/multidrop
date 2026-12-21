@@ -2,6 +2,30 @@
 
 Share files, your screen and audio with devices nearby – Linux and Windows.
 
+### New in 0.3.0
+
+- **AirDrop on Windows** – with a supported Wi-Fi card (most current Intel and
+  MediaTek ones, several from Realtek) and the free program
+  [nekodrop](https://github.com/zheznanohana/nekodrop) as the radio. Flip the
+  AirDrop switch: MultiDrop says whether your card can do it and what is
+  missing. This is new: the MultiDrop side is tested on Windows without an
+  iPhone, so please tell us how it goes. Without such a card, iPhones use the
+  LocalSend app as before.
+- **AirDrop on Linux with about 25 Wi-Fi cards** instead of two, through
+  [Owly](https://github.com/t4t5/owly): `tools/install-airdrop.sh`. Thanks
+  @alexm8002 for pushing for this (#39). omdrop-owl keeps working.
+- **An AirDrop switch** in the window, on both systems. AirDrop goes on and off
+  in the running app, which used to restart itself for that; the Wi-Fi
+  only changes channel when that is what stands in the way, and comes back
+  even if MultiDrop crashes.
+- **New look** – devices around you as in AirDrop, the rarely used things out
+  of the way, usable with the keyboard, light and dark.
+- Fixes: AirDrop reported "no Wi-Fi" when `iw` was not on the PATH; the Linux
+  app could stop a second MultiDrop that was none of its business.
+- Thanks @IvanChanPing for five fixes to AirDrop on Windows (#45–#49).
+
+Details: [docs/AIRDROP.md](https://github.com/digitaldanis/multidrop/blob/main/docs/AIRDROP.md)
+
 ### New in 0.2.3
 
 - **AirDrop: videos and Live Photos arrive** – iPhones send every part of a
@@ -83,7 +107,7 @@ reach the PC.
 
 **Other Linux:** unpack `MultiDrop-linux-*.tar.gz` (or clone the repository) and run
 `tools/install-desktop.sh --pin` – desktop app with Quick Share, LocalSend,
-AirDrop (supported Wi-Fi card + omdrop-owl), AirPlay mirroring and audio.
+AirDrop (supported Wi-Fi card + Owly), AirPlay mirroring and audio.
 The Python package (`.whl`/`.tar.gz`) contains the CLI and the background service.
 
 Test status and limitations: see the README.

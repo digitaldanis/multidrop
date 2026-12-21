@@ -3,6 +3,7 @@
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
+const AIRDROP_MINUTES = 30;
 const PROTO = { quickshare: "Quick Share", localsend: "LocalSend", airdrop: "AirDrop" };
 let token = "";
 let groups = [];
@@ -51,6 +52,65 @@ async function loadStatus() {
     (s.accept === "all" ? " · accepts everything" : "");
   $("#status").title = `${ports} · saves to ${s.download_dir}`;
   document.querySelectorAll(".alias").forEach((e) => { e.textContent = `“${s.alias}”`; });
+  showAirdrop(s.airdrop);
+}
+
+// -- AirDrop switch -------------------------------------------------------
+
+let airdrop = { state: "off" };
+
+function showAirdrop(a) {
+  airdrop = a;
+  const on = a.state === "on" || a.ready;       // ready alone: another program's radio
+  const busy = a.state === "starting" || a.state === "stopping";
+  const button = $("#airdrop-switch");
+  button.setAttribute("aria-checked", String(on || a.state === "starting"));
+  button.setAttribute("aria-busy", String(busy));
+  button.disabled = busy || (on && a.state !== "on");
+  const left = a.until ? Math.max(1, Math.round((a.until * 1000 - Date.now()) / 60000)) : 0;
+  $("#airdrop-state").textContent = busy ? `${a.state} …` : left ? `${left} min left` : "";
+  if (a.state === "on") {
+    $("#airdrop-panel").hidden = !a.note;
+    if (a.note) airdropPanel("AirDrop is on", a.note);
+  } else if (a.error) {
+    airdropPanel("AirDrop is off", a.error);
+  }
+}
+
+function airdropPanel(title, text, { url, confirm } = {}) {
+  $("#airdrop-title").textContent = title;
+  $("#airdrop-text").textContent = text;
+  $("#airdrop-get").hidden = !url;
+  if (url) $("#airdrop-get").href = url;
+  $("#airdrop-confirm").hidden = !confirm;
+  $("#airdrop-panel").hidden = false;
+}
+
+async function switchAirdrop(on) {
+  $("#airdrop-panel").hidden = true;
+  try {
+    showAirdrop(await api("/api/airdrop", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on, minutes: AIRDROP_MINUTES }) }));
+    if (on) loadDevices(true);
+  } catch (e) {
+    airdropPanel("AirDrop is off", e.message);
+  }
+}
+
+// Look first: say what is missing, or that the Wi-Fi goes off meanwhile.
+async function toggleAirdrop() {
+  if (airdrop.state === "on") { switchAirdrop(false); return; }
+  const { setup } = await api("/api/airdrop");
+  if (!setup.ready && !setup.wrong_channel) {
+    airdropPanel(setup.url ? "One step before AirDrop" : "AirDrop doesn’t work here", setup.say, setup);
+  } else if (setup.keeps_wifi === false) {
+    airdropPanel(`Turn AirDrop on for ${AIRDROP_MINUTES} minutes?`,
+      "This Wi-Fi card can do either AirDrop or normal Wi-Fi. The Wi-Fi is off while AirDrop " +
+      "is on and comes back by itself.", { confirm: true });
+  } else {
+    switchAirdrop(true);
+  }
 }
 
 const PARTIAL_NOTE = {
@@ -108,7 +168,7 @@ async function loadOffers() {
 async function loadDevices(refresh) {
   const btn = $("#refresh");
   btn.disabled = true;
-  btn.textContent = refresh ? "Searching …" : "Search";
+  if (refresh) btn.textContent = "Searching …";
   try {
     groups = await api("/api/devices" + (refresh ? "?refresh=1&timeout=12" : ""));
   } catch (e) {
@@ -134,11 +194,13 @@ function renderDevices() {
     const protoSel = el("select", { onclick: (ev) => ev.stopPropagation(),
                                     onchange: (ev) => { chosen = g.targets[ev.target.value]; } });
     g.targets.forEach((t, i) => protoSel.append(el("option", { value: i }, PROTO[t.protocol] || t.protocol)));
-    const card = el("div", { class: "card drop" },
+    protoSel.setAttribute("aria-label", `Send to ${g.name} with`);
+    const card = el("div", { class: "card device drop", role: "button", tabindex: "0",
+                             title: chosen.address },
+      avatar(g),
       el("div", { class: "name" }, g.name),
-      el("div", { class: "meta" }, g.type ? `${g.type} · ` : "", `${chosen.address}`),
       g.targets.length > 1 ? protoSel
-        : el("span", { class: "badge" }, PROTO[chosen.protocol] || chosen.protocol));
+        : el("div", { class: "meta" }, PROTO[chosen.protocol] || chosen.protocol));
     makeDropTarget(card, (files) => upload(targetOf(chosen), files, g.name),
                    () => sendPaths(targetOf(chosen), selection, g.name));
     box.append(card);
@@ -146,8 +208,48 @@ function renderDevices() {
       `${g.name} (${PROTO[t.protocol] || t.protocol})`)));
   }
   if (!allGroups().length) {
-    box.append(el("p", { class: "hint" }, "No devices yet – press “Search”. Phones must be unlocked with Quick Share/LocalSend open."));
+    box.append(el("p", { class: "empty" }, "Nobody nearby yet. Unlock the phone and open its share " +
+      "menu with Quick Share, AirDrop or the LocalSend app, then search again."));
   }
+}
+
+// A round picture for a device: its kind if we know it, else its initials. The
+// colour comes from the name, so a device keeps it.
+const KINDS = {
+  phone: "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM11 18.5h2",
+  tablet: "M5.5 3h13A1.5 1.5 0 0 1 20 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-15A1.5 1.5 0 0 1 5.5 3zM11 18h2",
+  laptop: "M5.5 5h13A1.5 1.5 0 0 1 20 6.5V15H4V6.5A1.5 1.5 0 0 1 5.5 5zM2 18.5h20",
+  desktop: "M4.5 4h15A1.5 1.5 0 0 1 21 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4zM12 16v4M8.5 20h7",
+};
+const COLOURS = [["#5ab4f5", "#0a64d8"], ["#5fcf9a", "#17855a"], ["#f7a35c", "#d2561c"],
+                 ["#b295f0", "#6a45c4"], ["#f28ba8", "#c23a63"], ["#5cc7cf", "#127a86"]];
+
+function kindOf(g) {
+  const model = g.targets.map((t) => t.model || "").join(" ");
+  if (/iPhone/i.test(model)) return "phone";
+  if (/iPad/i.test(model)) return "tablet";
+  if (/MacBook/i.test(model)) return "laptop";
+  if (/Mac/i.test(model)) return "desktop";
+  return { mobile: "phone" }[g.type] || g.type;
+}
+
+function avatar(g) {
+  const box = el("div", { class: "avatar", "aria-hidden": "true" });
+  const sum = [...g.name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 9973, 7);
+  const [from, to] = COLOURS[sum % COLOURS.length];
+  box.style.setProperty("--from", from);
+  box.style.setProperty("--to", to);
+  const path = KINDS[kindOf(g)];
+  if (path) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.append(document.createElementNS(svg.namespaceURI, "path"));
+    svg.firstChild.setAttribute("d", path);
+    box.append(svg);
+  } else {
+    box.append(g.name.split(/\s+/).slice(0, 2).map((w) => [...w][0] || "").join("").toUpperCase());
+  }
+  return box;
 }
 
 function targetOf(t) {
@@ -165,7 +267,7 @@ function makeDropTarget(card, onFiles, onSelection) {
     if (files.length) onFiles(files);
   });
   card.addEventListener("click", (ev) => {
-    if (ev.target.closest("[data-stop], label")) return;   // controls inside the card
+    if (ev.target.closest("[data-stop], label, select")) return;   // controls inside the card
     if (selection.length && onSelection) { onSelection(); return; }
     const input = $("#pick-files");
     input.value = "";
@@ -174,6 +276,12 @@ function makeDropTarget(card, onFiles, onSelection) {
       if (files.length) onFiles(files);
     };
     input.click();
+  });
+  card.addEventListener("keydown", (ev) => {
+    if (ev.target === card && (ev.key === "Enter" || ev.key === " ")) {
+      ev.preventDefault();
+      card.click();
+    }
   });
 }
 
@@ -325,7 +433,7 @@ function renderJobs() {
   const box = $("#jobs");
   box.replaceChildren();
   const list = [...jobs.entries()].reverse().slice(0, 10);
-  if (!list.length) box.append(el("p", { class: "hint" }, "Nothing sent yet."));
+  $("#jobs-section").hidden = !list.length;
   for (const [id, j] of list) {
     let done = 0, size = 0;
     for (const f of j.files.values()) { done += f.done; size += f.size; }
@@ -384,6 +492,7 @@ function showQr(svg) {
 // -- event stream and log -------------------------------------------------
 
 const LOG_TEXT = {
+  airdrop: (e) => ({ on: "AirDrop on", off: e.airdrop.error || "AirDrop off" }[e.airdrop.state]),
   offer: (e) => `${e.offer.from} wants to send ${e.offer.files.length} item(s) (${PROTO[e.offer.protocol]})`,
   offer_accepted: (e) => `accepted${e.auto ? " (automatically)" : ""}` +
     (e.partial ? ` (${e.offer.files.length} of ${e.offer.offered})` : ""),
@@ -428,11 +537,12 @@ function connect() {
     else if (ev.event === "job_started") onJobEvent(ev);
     if (ev.event.startsWith("offer")) loadOffers().catch(() => {});
     if (ev.event === "selection") loadSelection().catch(() => {});
+    if (ev.event === "airdrop" && !ev.restored) loadStatus().catch(() => {});
     if (["share_download", "share_stopped", "share_moved"].includes(ev.event)) {
       api("/api/share").then(showShare).catch(() => {});
     }
-    const text = LOG_TEXT[ev.event];
-    if (text) addLog(text(ev), ev.time, ev.restored);
+    const text = LOG_TEXT[ev.event] && LOG_TEXT[ev.event](ev);
+    if (text) addLog(text, ev.time, ev.restored);
   };
   es.onerror = () => {
     $("#status").textContent = "Lost connection to the service – retrying …";
@@ -579,6 +689,11 @@ function init() {
   history.replaceState(null, "", location.pathname);   // token out of the address bar
 
   $("#refresh").addEventListener("click", () => loadDevices(true));
+  $("#airdrop-switch").addEventListener("click", () =>
+    toggleAirdrop().catch((e) => airdropPanel("AirDrop is off", e.message)));
+  $("#airdrop-confirm").addEventListener("click", () => switchAirdrop(true));
+  $("#airdrop-close").addEventListener("click", () => { $("#airdrop-panel").hidden = true; });
+  setInterval(() => showAirdrop(airdrop), 20000);       // the minutes left
   makeDropTarget($("#qr-card"), (files) => upload({ qr: true }, files, "QR code"),
                  () => sendPaths({ qr: true }, selection, "QR code"));
   makeDropTarget($("#share-card"), startShare, shareSelection);

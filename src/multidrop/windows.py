@@ -3,8 +3,8 @@
 Quick Share and LocalSend work as on Linux; the tray menu plays the PC's
 audio on AirPlay speakers (win_audio.py) and the window mirrors the screen to
 an Apple TV (win_mirror.py, doubletake's Windows build). AirDrop needs Apple's
-AWDL radio link, which Windows Wi-Fi drivers cannot provide, so it is not part
-of the Windows build.
+AWDL radio link, which Windows Wi-Fi drivers cannot provide: nekodrop's service
+does that part where it is installed (multidrop.radio, docs/AIRDROP.md).
 
 Built into MultiDrop.exe by GitHub Actions (.github/workflows/build.yml).
 `MultiDrop.exe FILE...` (Explorer's "Send to") hands the files to the running
@@ -33,7 +33,9 @@ from pathlib import Path
 
 from multidrop import daemon, winshell
 from multidrop.config import Config, runtime_dir
+from multidrop.daemon.airdrop import EXTRA_PORTS
 from multidrop.daemon.api import TOKEN_HEADER
+from multidrop.radio import nekodrop
 
 APP_NAME = "MultiDrop"
 log = logging.getLogger("multidrop.windows")
@@ -144,12 +146,14 @@ class NetworkAccess:
     def __init__(self, cfg: Config, config_args: list[str] = ()):
         self.tcp = [p for p in (cfg.localsend.port, cfg.quickshare.port,
                                 cfg.localsend.share_port) if p]
+        if cfg.airdrop.port:
+            self.tcp += range(cfg.airdrop.port, cfg.airdrop.port + EXTRA_PORTS + 1)
         self.udp = [p for p in (cfg.localsend.multicast_port, self.MDNS) if p]
         self._config_args = list(config_args)
         self._asked_flag = cfg.state_dir / "windows-network-asked"
 
     def status(self) -> dict:
-        return {"ok": winshell.firewall_rule_present()}
+        return {"ok": winshell.firewall_rule_present(airdrop=nekodrop.installed())}
 
     def request(self) -> dict:
         self._asked_flag.parent.mkdir(parents=True, exist_ok=True)
@@ -185,6 +189,15 @@ def _selftest(service: Service) -> int:
     if sys.stdout is not None:          # the windowed .exe has no console
         print(json.dumps(status, indent=2))
     ok = "quickshare" in status["protocols"] or "localsend" in status["protocols"]
+    if sys.platform == "win32":
+        # AirDrop's Bluetooth wake-up must be in the build, even without a radio here.
+        try:
+            from winrt.windows.devices.bluetooth.advertisement import (  # noqa: F401
+                BluetoothLEAdvertisementPublisher,
+            )
+        except ImportError as e:
+            log.error("self-test: Bluetooth advertising is missing from the build: %s", e)
+            ok = False
     return 0 if ok else 1
 
 

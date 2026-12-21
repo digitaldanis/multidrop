@@ -66,9 +66,12 @@ Copyright (c) 2026 AnEntrypoint
 
 ## Separate programs (not included, run as their own processes)
 
-- [omdrop-owl](https://github.com/t4t5/omdrop-owl) / [OWL](https://github.com/seemoo-lab/owl)
-  (GPL-3.0-or-later; omdrop-awdl tools GPL-2.0-only) – AirDrop radio helper,
-  installed by the user.
+- [Owly](https://github.com/t4t5/owly) (MIT) – AirDrop radio on Linux, installed
+  by the user; driven over D-Bus. Older:
+  [omdrop-owl](https://github.com/t4t5/omdrop-owl) / [OWL](https://github.com/seemoo-lab/owl)
+  (GPL-3.0-or-later; omdrop-awdl tools GPL-2.0-only).
+- [nekodrop](https://github.com/zheznanohana/nekodrop) (GPL-2.0) – AirDrop radio
+  on Windows, installed by the user; driven over its service's local pipe.
 - [doubletake](https://github.com/omarroth/doubletake) (LGPL-3.0-or-later) –
   AirPlay mirroring, downloaded by `tools/fetch-doubletake.sh`.
 - PipeWire (MIT) – AirPlay audio via `libpipewire-module-raop-discover`.

@@ -421,7 +421,7 @@ async def _dispatch(args, cfg: Config) -> int:
     """devices/send/receive/share go through multidropd when it runs (it
     holds the ports), otherwise the protocols are started in this process."""
     if args.command == "airdrop":
-        from multidrop.airdrop_radio import command
+        from multidrop.airdrop_cli import command
         return await command(args, cfg)
     if args.command in ("devices", "send", "receive", "share") and not args.direct:
         from multidrop import cli_daemon
@@ -492,15 +492,16 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("ui", help="print the web UI address of the running multidropd")
     u.add_argument("--open", action="store_true", help="open it in the browser")
 
-    ad = sub.add_parser("airdrop", help="AirDrop with the original omdrop-owl radio backend")
+    ad = sub.add_parser("airdrop", help="AirDrop on and off, and what your Wi-Fi card can do")
     ad_sub = ad.add_subparsers(dest="airdrop_command", required=True)
-    ad_sub.add_parser("check", help="read-only omdrop-owl hardware and radio check")
-    ar = ad_sub.add_parser("run", help="start a timed radio + web UI session (local use; Wi-Fi may reconnect)")
-    ar.add_argument("--minutes", type=int, default=10, choices=range(1, 61), metavar="1..60")
-    ar.add_argument("--open", action="store_true", help="open the web UI")
-    ar.add_argument("--switch-channel", action="store_true",
-                    help="if the Wi-Fi is not on channel 6/44/149, move to the same network's "
-                         "access point on one of them for the session, and back afterwards")
+    ad_sub.add_parser("check", help="can this computer do AirDrop? (read-only)")
+    ad_on = ad_sub.add_parser("on", help="turn AirDrop on in the running MultiDrop")
+    ad_sub.add_parser("off", help="turn it off again")
+    ad_run = ad_sub.add_parser("run", help="without a running MultiDrop: AirDrop in the foreground")
+    for x in (ad_on, ad_run):
+        x.add_argument("--minutes", type=int, default=10, choices=range(1, 61), metavar="1..60")
+    ad_run.add_argument("--open", action="store_true", help="open the web UI")
+    ad_run.add_argument("--switch-channel", action="store_true", help=argparse.SUPPRESS)
     return p
 
 
