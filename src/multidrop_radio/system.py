@@ -305,7 +305,7 @@ class Windows:
         return self._start(PROGRAMS[1], "-c", str(channel), "-S", "intersect", "-r")
 
     def adapter_up(self) -> bool:
-        return adapter_exists(ADAPTER)
+        return adapter_up(ADAPTER)
 
 
 def service_command(*args: str) -> tuple[str, str]:
@@ -341,14 +341,22 @@ def task_xml(when: datetime.datetime, program: str, arguments: str) -> str:
 """
 
 
-def adapter_exists(name: str) -> bool:
-    """Is there a network adapter of this name, and is it up?"""
+class _IfRow(ctypes.Structure):         # MIB_IF_ROW2, as far as we need it
+    _fields_ = [("luid", ctypes.c_uint64), ("index", ctypes.c_uint32),
+                ("guid", ctypes.c_ubyte * 16), ("alias", ctypes.c_uint16 * 257),
+                ("description", ctypes.c_uint16 * 257), ("address_length", ctypes.c_uint32),
+                ("addresses", ctypes.c_ubyte * 64), ("mtu", ctypes.c_uint32),
+                ("types", ctypes.c_uint32 * 6), ("flags", ctypes.c_ubyte),
+                ("status", ctypes.c_uint32), ("rest", ctypes.c_ubyte * 192)]
+
+
+def adapter_up(name: str) -> bool:
+    """Is the network adapter of this name there and up? Its name alone proves
+    nothing: Windows still knows it after the adapter is gone."""
     iphlpapi = ctypes.WinDLL("iphlpapi")
-    luid, index = ctypes.c_uint64(), wintypes.DWORD()
-    if iphlpapi.ConvertInterfaceAliasToLuid(wintypes.LPCWSTR(name), ctypes.byref(luid)):
-        return False
-    return not iphlpapi.ConvertInterfaceLuidToIndex(ctypes.byref(luid), ctypes.byref(index)) \
-        and index.value != 0
+    row = _IfRow()
+    return not iphlpapi.ConvertInterfaceAliasToLuid(wintypes.LPCWSTR(name), ctypes.byref(row)) \
+        and not iphlpapi.GetIfEntry2(ctypes.byref(row)) and row.status == 1
 
 
 def _write(path: Path, text: str) -> None:
@@ -390,5 +398,5 @@ def _kill_with_us() -> int:
     return job
 
 
-__all__ = ["ADAPTER", "Child", "FIRMWARE", "Windows", "adapter_exists", "service_command",
+__all__ = ["ADAPTER", "Child", "FIRMWARE", "Windows", "adapter_up", "service_command",
            "task_xml"]

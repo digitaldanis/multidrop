@@ -69,6 +69,7 @@ def main(folder: Path) -> int:
         ok = ok and bool(good)
         print("ok  " if good else "FAIL", what, flush=True)
 
+    check(not real.adapter_up(real.ADAPTER), "no awdl0 before")
     data = Path(tempfile.mkdtemp(prefix="multidrop-session-"))
     system = Pretended(folder, data, echo=True)
     session = Session(system)
@@ -100,9 +101,9 @@ def main(folder: Path) -> int:
     check(not system.is_taken() and not system.taken, "the card is back")
     check(not (data / "watchdog.xml").exists(), "the watchdog task is gone")
     begun = time.monotonic()
-    while real.adapter_exists(real.ADAPTER) and time.monotonic() - begun < 15:
+    while real.adapter_up(real.ADAPTER) and time.monotonic() - begun < 15:
         time.sleep(0.2)
-    check(not real.adapter_exists(real.ADAPTER), f"awdl0 is gone {time.monotonic() - begun:.1f} s later")
+    check(not real.adapter_up(real.ADAPTER), f"awdl0 is gone {time.monotonic() - begun:.1f} s later")
     for log in sorted(data.rglob("*.log")):
         if log.name != "service.log":
             print(f"---- {log.relative_to(data)}\n{log.read_text('utf-8', 'replace')[-2500:]}")

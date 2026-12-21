@@ -195,9 +195,10 @@ def main() -> None:
     print(said)
     check("missing files: none" in said and "memory: ok" in said, "as SYSTEM it gets the memory it needs")
     test_driver()
-    said = as_system(sys.executable, str(Path(__file__).with_name("test_session.py")), str(APP))
-    print(said)
-    check("exit code 0" in said, "a whole session with a pretended card")
+    for time_ in ("", ", and again"):
+        said = as_system(sys.executable, str(Path(__file__).with_name("test_session.py")), str(APP))
+        print(said)
+        check("exit code 0" in said, f"a whole session with a pretended card{time_}")
 
     # An update over the running service, and away with it.
     run("sc.exe", "start", "MultiDropRadio")
