@@ -2,6 +2,18 @@
 
 Share files, your screen and audio with devices nearby – Linux and Windows.
 
+### New in 0.2.3
+
+- **AirDrop: videos and Live Photos arrive** – iPhones send every part of a
+  video or Live Photo and then never close the upload. MultiDrop waited
+  forever; now it saves the files as soon as the whole archive is there, and
+  gives up cleanly after 30 s without data. This may be why some transfers
+  never finished (#39). Thanks @IvanChanPing (#43).
+- **AirDrop: "Declined" on the iPhone** – when you decline, the iPhone now
+  shows "Declined" instead of staying on "Waiting" (#42).
+- **AirDrop: found faster** – the announcement tells iPhones that the PC has
+  only an IPv6 address, so they stop waiting for an IPv4 one (#44).
+
 ### New in 0.2.2
 
 - **AirDrop on non-English systems** – Wi-Fi detection failed when the
