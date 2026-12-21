@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shlex
 import shutil
 from collections.abc import Awaitable, Callable
@@ -35,8 +36,11 @@ Runner = Callable[[list[str], float], Awaitable[tuple[int, str]]]
 
 
 async def _run(argv: list[str], timeout: float = 30) -> tuple[int, str]:
+    # nmcli output is parsed below, so it must not depend on the user's locale.
+    env = dict(os.environ, LC_ALL="C") if argv[0] == "nmcli" else None
     proc = await asyncio.create_subprocess_exec(
-        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        env=env)
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
