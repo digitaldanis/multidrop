@@ -31,6 +31,15 @@ jobs:
           pip install -e .
           sudo "$(which python)" native/awdl/tests/test_transfer.py \
             build/native-linux/radio/multidrop-radio build/native-linux/awdl/multidrop-awdl
+      - name: The other computer in the test on Windows
+        run: |
+          mkdir build/other-computer
+          cp build/native-linux/radio/multidrop-radio build/native-linux/awdl/multidrop-awdl build/other-computer/
+          pip install -q --target build/other-computer/python .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: radio-other-computer
+          path: build/other-computer
       - name: For Windows
         run: |
           cmake -S native -B build/native-windows -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -46,7 +55,7 @@ jobs:
   windows:
     # Its driver, service and setup program, then installed and tried.
     needs: [programs]
-    runs-on: windows-latest
+    runs-on: windows-2025          # the first one with WSL 2
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -56,10 +65,16 @@ jobs:
         with:
           name: radio-windows-programs
           path: build/native
+      - uses: actions/download-artifact@v8
+        with:
+          name: radio-other-computer
+          path: build/other-computer
       - run: pip install pyinstaller .
       - name: Build MultiDrop-AirDrop-Setup.exe
         shell: pwsh
         run: packaging/windows/radio/build.ps1
+      - name: Another computer to send files to
+        run: wsl --install Ubuntu-24.04 --no-launch
       - name: Install, try and uninstall
         timeout-minutes: 15
         run: python packaging/windows/radio/test_installed.py

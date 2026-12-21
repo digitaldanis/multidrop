@@ -53,8 +53,8 @@ setup program. `.github/workflows/radio.yml` does all of it for every change.
 
 **Without a card:** `multidrop-radio serve --card loopback` pretends one; two of
 them reach each other with `--air`. `awdl/tests/test_transfer.py` sends files
-from one MultiDrop to another that way, `packaging/windows/radio/test_installed.py`
-does it on a real Windows with the installed driver and service.
+from one MultiDrop to another that way. `packaging/windows/radio/test_installed.py`
+does it between a real Windows, with everything installed, and a Linux in WSL 2.
 
 **With a card, on Linux:** bind it to `vfio-pci` and pass `--device`; the same chip
 code then runs against the real thing. It has no Wi-Fi until you bind it back.

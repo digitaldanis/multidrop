@@ -179,8 +179,8 @@ def test_service() -> None:
 # -- AirDrop -------------------------------------------------------------------------
 
 def test_transfer() -> None:
-    """Two MultiDrops send each other files over two adapters, with Windows'
-    firewall on and only the rules that MultiDrop asks for."""
+    """This Windows and another computer (a Linux in WSL 2) send each other files,
+    with Windows' firewall on and only the rules that MultiDrop asks for."""
     from multidrop import winshell
     from multidrop.config import Config
     netsh = ("netsh", "advfirewall")
@@ -188,9 +188,10 @@ def test_transfer() -> None:
     winshell.allow_network([Config().airdrop.port], [5353])
     try:
         r = subprocess.run([sys.executable, str(ROOT / "native/awdl/tests/test_transfer.py"),
-                            str(APP / "multidrop-radio.exe"), str(APP / "multidrop-awdl.exe")],
-                           env={**os.environ, "PYTHONUTF8": "1"}, timeout=300)
-        check(r.returncode == 0, "an AirDrop transfer over awdl0, through the firewall")
+                            str(APP / "multidrop-radio.exe"), str(APP / "multidrop-awdl.exe"),
+                            str(ROOT / "build/other-computer")],
+                           env={**os.environ, "PYTHONUTF8": "1"}, timeout=600)
+        check(r.returncode == 0, "AirDrop to and from another computer over awdl0, through the firewall")
     finally:
         for rule in (winshell.FIREWALL_RULE, winshell.LINK_LOCAL_RULE):
             run(*netsh, "firewall", "delete", "rule", f"name={rule}")

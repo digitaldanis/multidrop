@@ -22,8 +22,8 @@ No such card? iPhones reach the PC with the free LocalSend app.
   versions.
 - **Windows:** new in 0.4, please treat it as experimental. Every change is
   tested on a real Windows in CI: the driver is built, signed, accepted, loaded
-  and removed; whole sessions run with a pretended card; and two MultiDrops send
-  each other files over `awdl0`. The part that talks to the chip builds on two
+  and removed; whole sessions run with a pretended card; and a Windows and
+  a Linux send each other files over `awdl0`, both ways. The part that talks to the chip builds on two
   projects that exchanged files with iPhones, one computer each.
   **We have not tried our own build with a real card and an iPhone yet.**
 

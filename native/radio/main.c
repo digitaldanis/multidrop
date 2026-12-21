@@ -32,7 +32,7 @@ static const char usage[] =
     "  --name <name>                 where the client connects\n"
     "  --everything                  pass on every frame, not only AWDL's\n"
     "  --device <0000:00:00.0>       Linux: the card, bound to vfio-pci\n"
-    "  --air <port>:<port>           loopback: connect two of them over UDP\n"
+    "  --air <port>:<port>[@<IPv4>]  loopback: connect two of them over UDP\n"
     "multidrop-radio memory          can this program get the memory a card needs?\n";
 
 static volatile int stop_requested;

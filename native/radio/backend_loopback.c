@@ -2,7 +2,7 @@
 /* A radio without a card, for tests. Alone, it hears an AWDL frame of a peer
  * that does not exist every 100 ms, and in between a beacon the server has to
  * drop; nobody acknowledges anything. With `air` two of them hear each other:
- * the frames then travel over UDP on this computer. */
+ * the frames then travel over UDP, on this computer or to another one. */
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -51,7 +51,6 @@ static uint64_t next_fake;
 static unsigned fakes;
 static uint8_t packet[AIR_HEADER + FRAME_MAX];
 static sock air = NO_SOCK;
-static struct sockaddr_in other;
 
 static void put32(uint8_t *p, uint32_t v) {
     for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
@@ -70,29 +69,35 @@ static void stop(void) {
 }
 
 static int start(const struct radio_setup *setup) {
-    struct sockaddr_in own;
+    struct sockaddr_in own, other;
     unsigned mine, theirs;
+    char host[16] = "127.0.0.1";
     memcpy(mac, setup->mac, 6);
     tuned = setup->channel;
     pending_count = 0;
     if (!setup->air) return RADIO_OK;
-    if (sscanf(setup->air, "%u:%u", &mine, &theirs) != 2 || mine > 65535 || theirs > 65535) {
-        snprintf(problem, sizeof(problem), "--air wants two UDP ports, not \"%s\"", setup->air);
-        return RADIO_FAILED;
-    }
 #ifdef _WIN32
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return RADIO_FAILED;
 #endif
     memset(&own, 0, sizeof(own));
     own.sin_family = AF_INET;
-    own.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     other = own;
+    if (sscanf(setup->air, "%u:%u@%15s", &mine, &theirs, host) < 2 || mine > 65535 || theirs > 65535 ||
+        inet_pton(AF_INET, host, &other.sin_addr) != 1) {
+        snprintf(problem, sizeof(problem), "--air wants two UDP ports, not \"%s\"", setup->air);
+        return RADIO_FAILED;
+    }
+    own.sin_addr.s_addr = htonl(strchr(setup->air, '@') ? INADDR_ANY : INADDR_LOOPBACK);
     own.sin_port = htons((uint16_t)mine);
     other.sin_port = htons((uint16_t)theirs);
     air = socket(AF_INET, SOCK_DGRAM, 0);
     if (air == NO_SOCK || bind(air, (struct sockaddr *)&own, sizeof(own)) != 0) {
         snprintf(problem, sizeof(problem), "UDP port %u is taken", mine);
+        return RADIO_FAILED;
+    }
+    if (connect(air, (struct sockaddr *)&other, sizeof(other)) != 0) { /* hears nobody else */
+        snprintf(problem, sizeof(problem), "no way to %s", host);
         return RADIO_FAILED;
     }
 #ifdef _WIN32
@@ -105,7 +110,7 @@ static int start(const struct radio_setup *setup) {
 }
 
 static void to_air(const uint8_t *p, size_t len) {
-    (void)sendto(air, (const char *)p, (int)len, 0, (struct sockaddr *)&other, sizeof(other));
+    (void)send(air, (const char *)p, (int)len, 0);
 }
 
 static void fill(struct radio_frame *out, uint32_t len, uint8_t rate_500k) {
