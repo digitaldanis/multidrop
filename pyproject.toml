@@ -30,6 +30,8 @@ dependencies = [
     "protobuf>=7.35",
     "zeroconf>=0.130",
     "dbus-fast>=2.0; sys_platform == 'linux'",
+    # AirDrop's Bluetooth wake-up advertisement (backends/airdrop/ble_win.py)
+    "winrt-Windows.Devices.Bluetooth.Advertisement>=3.0; sys_platform == 'win32'",
     "segno>=1.5",
 ]
 
