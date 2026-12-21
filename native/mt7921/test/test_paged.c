@@ -35,7 +35,6 @@ TEST(paged_region_rejects_bad_page_tables)
 
     r.page_bus[5] = r.page_bus[9];                                /* the same page twice */
     CHECK(mt792x_init(r.dev, mock_hal(&r.m)) != 0);
-    CHECK(rig_init_paged(&r) == 0 || 1);
     rig_free(&r);
 
     CHECK(rig_init_paged(&r) == 0);

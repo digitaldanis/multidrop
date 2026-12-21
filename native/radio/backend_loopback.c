@@ -1,0 +1,224 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* A radio without a card, for tests. Alone, it hears an AWDL frame of a peer
+ * that does not exist every 100 ms, and in between a beacon the server has to
+ * drop; nobody acknowledges anything. With `air` two of them hear each other:
+ * the frames then travel over UDP on this computer. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "backend.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+typedef SOCKET sock;
+#define NO_SOCK INVALID_SOCKET
+#define close_sock closesocket
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+typedef int sock;
+#define NO_SOCK (-1)
+#define close_sock close
+#endif
+
+#include "log.h"
+#include "radio_link.h"
+
+#define FRAME_MAX 4032u
+#define PENDING 64u
+#define ACK_WAIT_US 15000u
+enum { AIR_FRAME = 1, AIR_ACK = 2 };
+#define AIR_HEADER 7u               /* kind, channel, rate, number */
+
+static uint8_t mac[6], tuned;
+static char problem[160];
+static struct {
+    struct radio_done done;
+    uint64_t sent, due;
+    uint32_t number;
+} pending[PENDING];
+static unsigned pending_count;
+static uint32_t next_number;
+static uint64_t next_fake;
+static unsigned fakes;
+static uint8_t packet[AIR_HEADER + FRAME_MAX];
+static sock air = NO_SOCK;
+static struct sockaddr_in other;
+
+static void put32(uint8_t *p, uint32_t v) {
+    for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
+}
+static uint32_t get32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void stop(void) {
+    if (air == NO_SOCK) return;
+    close_sock(air);
+    air = NO_SOCK;
+#ifdef _WIN32
+    WSACleanup();
+#endif
+}
+
+static int start(const struct radio_setup *setup) {
+    struct sockaddr_in own;
+    unsigned mine, theirs;
+    memcpy(mac, setup->mac, 6);
+    tuned = setup->channel;
+    pending_count = 0;
+    if (!setup->air) return RADIO_OK;
+    if (sscanf(setup->air, "%u:%u", &mine, &theirs) != 2 || mine > 65535 || theirs > 65535) {
+        snprintf(problem, sizeof(problem), "--air wants two UDP ports, not \"%s\"", setup->air);
+        return RADIO_FAILED;
+    }
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return RADIO_FAILED;
+#endif
+    memset(&own, 0, sizeof(own));
+    own.sin_family = AF_INET;
+    own.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    other = own;
+    own.sin_port = htons((uint16_t)mine);
+    other.sin_port = htons((uint16_t)theirs);
+    air = socket(AF_INET, SOCK_DGRAM, 0);
+    if (air == NO_SOCK || bind(air, (struct sockaddr *)&own, sizeof(own)) != 0) {
+        snprintf(problem, sizeof(problem), "UDP port %u is taken", mine);
+        return RADIO_FAILED;
+    }
+#ifdef _WIN32
+    u_long on = 1;
+    ioctlsocket(air, FIONBIO, &on);
+#else
+    fcntl(air, F_SETFL, O_NONBLOCK);
+#endif
+    return RADIO_OK;
+}
+
+static void to_air(const uint8_t *p, size_t len) {
+    (void)sendto(air, (const char *)p, (int)len, 0, (struct sockaddr *)&other, sizeof(other));
+}
+
+static void fill(struct radio_frame *out, uint32_t len, uint8_t rate_500k) {
+    memset(out, 0, sizeof(*out));
+    out->data = packet + AIR_HEADER;
+    out->len = len;
+    out->time_us = clock_us();
+    out->channel = tuned;
+    out->has_signal = 1;
+    out->signal_dbm = -50;
+    out->rate_500k = rate_500k;
+}
+
+static int from_air(struct radio_frame *out) {
+    for (;;) {
+        int n = (int)recv(air, (char *)packet, sizeof(packet), 0);
+        const uint8_t *frame = packet + AIR_HEADER;
+        if (n < 0) return RADIO_NOTHING; /* also Windows' "nobody there yet" */
+        if ((uint32_t)n < AIR_HEADER || packet[1] != tuned) continue;
+        if (packet[0] == AIR_ACK) {
+            uint32_t number = get32(packet + 3);
+            for (unsigned i = 0; i < pending_count; i++)
+                if (pending[i].number == number && pending[i].done.acked == RL_ACK_NO) {
+                    pending[i].done.acked = RL_ACK_YES;
+                    pending[i].done.attempts = 1;
+                    pending[i].due = 0;
+                }
+        } else if (packet[0] == AIR_FRAME && (uint32_t)n >= AIR_HEADER + 24u) {
+            if (memcmp(frame + 4, mac, 6) == 0) {
+                uint8_t ack[AIR_HEADER];
+                memcpy(ack, packet, sizeof(ack));
+                ack[0] = AIR_ACK;
+                to_air(ack, sizeof(ack));
+            }
+            fill(out, (uint32_t)n - AIR_HEADER, packet[2]);
+            return RADIO_ONE;
+        }
+    }
+}
+
+static int receive(struct radio_frame *out) {
+    static const uint8_t peer[6] = {0x02, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e};
+    static const uint8_t awdl[6] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
+    static const uint8_t sync[8] = {127, 0x00, 0x17, 0xf2, 8, 0x10, 0, 0};
+    uint8_t *f = packet + AIR_HEADER;
+    int beacon = fakes & 1u;
+    if (air != NO_SOCK) return from_air(out);
+    if (clock_us() < next_fake) return RADIO_NOTHING;
+    next_fake = clock_us() + 50000u;
+    memset(f, 0, 40);
+    f[0] = beacon ? 0x80 : 0xd0;
+    memset(f + 4, 0xff, 6);
+    memcpy(f + 10, peer, 6);
+    memcpy(f + 16, beacon ? peer : awdl, 6);
+    f[22] = (uint8_t)(fakes << 4);
+    f[23] = (uint8_t)(fakes >> 4);
+    fakes++;
+    if (!beacon) memcpy(f + 24, sync, sizeof(sync));
+    fill(out, beacon ? 36 : 40, 12);
+    return RADIO_ONE;
+}
+
+static int transmit(const uint8_t *frame, uint32_t len, uint8_t rate_500k, uint32_t cookie) {
+    int unicast = !(frame[4] & 1u);
+    unsigned i = pending_count;
+    if (i == PENDING) return RADIO_BUSY;
+    memset(&pending[i], 0, sizeof(pending[i]));
+    pending[i].done.cookie = cookie;
+    pending[i].done.result = RL_TXR_DONE;
+    pending[i].done.acked = unicast ? RL_ACK_NO : RL_ACK_NOT_REQUESTED;
+    pending[i].done.attempts = unicast ? 15 : 1;
+    pending[i].number = ++next_number;
+    pending[i].sent = clock_us();
+    pending[i].due = pending[i].sent + (unicast ? ACK_WAIT_US : 1000u);
+    pending_count++;
+    if (air != NO_SOCK && len <= FRAME_MAX) {
+        uint8_t p[AIR_HEADER + FRAME_MAX];
+        p[0] = AIR_FRAME;
+        p[1] = tuned;
+        p[2] = rate_500k;
+        put32(p + 3, next_number);
+        memcpy(p + AIR_HEADER, frame, len);
+        to_air(p, AIR_HEADER + len);
+    }
+    return RADIO_OK;
+}
+
+static int done(struct radio_done *out) {
+    uint64_t now = clock_us();
+    for (unsigned i = 0; i < pending_count; i++) {
+        if (pending[i].due > now) continue;
+        *out = pending[i].done;
+        out->elapsed_us = (uint32_t)(now - pending[i].sent);
+        pending_count--;
+        memmove(&pending[i], &pending[i + 1], (pending_count - i) * sizeof(pending[0]));
+        return RADIO_ONE;
+    }
+    return RADIO_NOTHING;
+}
+
+static int set_channel(uint8_t channel) {
+    if (!rl_channel_freq(channel, channel_band(channel))) {
+        snprintf(problem, sizeof(problem), "there is no channel %u", channel);
+        return RADIO_REFUSED;
+    }
+    tuned = channel;
+    return RADIO_OK;
+}
+
+static int may_send(uint8_t channel) { return channel <= 13 || (channel >= 36 && channel <= 48) || channel == 149; }
+static uint8_t current_channel(void) { return tuned; }
+static const char *last_error(void) { return problem; }
+
+const struct radio_backend backend_loopback = {
+    "loopback", 0, 0, FRAME_MAX, NULL, start, stop,
+    receive, transmit, done, set_channel, current_channel, may_send, last_error};

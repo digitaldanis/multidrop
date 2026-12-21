@@ -1,20 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Built with MSBuild from Visual Studio (not "dotnet build"). The WDK comes from NuGet packages
-     restored outside the repository; override the location with /p:WdkPkgRoot=<folder>\ . See docs/DEV-SETUP.md. -->
+<!-- Built with MSBuild. The WDK comes from NuGet packages, see build.ps1. -->
 <Project DefaultTargets="Build" ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
     <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
-    <ProjectGuid>{C3D0A0B7-5C0E-4F0B-9E57-0F2E6C7D1A11}</ProjectGuid>
-    <RootNamespace>mtdrop_proxy</RootNamespace>
-    <ProjectName>mtdrop_proxy</ProjectName>
-    <TargetName>mtdrop_proxy</TargetName>
+    <ProjectGuid>{07E490FA-724F-41B3-954D-CC9A9672ECEF}</ProjectGuid>
+    <RootNamespace>multidrop_card</RootNamespace>
+    <ProjectName>multidrop_card</ProjectName>
+    <TargetName>multidrop_card</TargetName>
     <WindowsTargetPlatformVersion>10.0.28000.0</WindowsTargetPlatformVersion>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
-    <WdkPkgRoot Condition="'$(WdkPkgRoot)' == ''">D:\mtdrop-tools\packages\</WdkPkgRoot>
+    <WdkPkgRoot Condition="'$(WdkPkgRoot)' == ''">$(MSBuildProjectDirectory)\packages\</WdkPkgRoot>
     <OutDir>$(MSBuildProjectDirectory)\build\$(Configuration)\</OutDir>
     <IntDir>$(MSBuildProjectDirectory)\build\obj\$(Configuration)\</IntDir>
   </PropertyGroup>
@@ -37,7 +36,7 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
-    <!-- The build never signs, never creates certificates, never deploys. Signing is a separate, explicit step. -->
+    <!-- Unsigned: each computer signs its own copy when MultiDrop is installed. -->
     <SignMode>Off</SignMode>
     <EnableInf2cat>false</EnableInf2cat>
   </PropertyGroup>
@@ -49,11 +48,11 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="mtdrop_proxy.c" />
-    <ClInclude Include="mtdrop_proxy_ioctl.h" />
+    <ClCompile Include="multidrop_card.c" />
+    <ClInclude Include="multidrop_card_ioctl.h" />
   </ItemGroup>
   <ItemGroup>
-    <Inf Include="mtdrop_proxy.inf" />
+    <Inf Include="multidrop_card.inf" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

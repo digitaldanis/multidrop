@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: MIT */
-/* Radio link: the protocol between radiod (radio server) and its one client (awdld, radioctl) over a
- * message-mode named pipe (docs/adr/0003-awdld-on-windows.md). Plain C11, no OS headers, so both the MSVC
- * radio side and the MinGW AWDL side compile it unchanged. MIT so that any client may include it.
+/* The protocol between multidrop-radio and its one client, the AWDL daemon.
+ * Plain C11 without system headers.
  *
- * The message set is modelled on raph559/winawdl's radio/radio_link.h (MIT, @ 0db7031: HELLO, RX, TX, SET_CHANNEL,
- * SET_BSSID_FILTER); the code and layout here are our own, extended by TX_STATUS, CHANNEL, HEARTBEAT, STATS, BYE.
+ * From mtdrop (https://github.com/jp10b/mtdrop, radiod/radio_link.h, MIT), whose
+ * message set follows winawdl's radio link.
  *
  * Every pipe message is one header followed by 'length' payload bytes. All integers little-endian.
  *
@@ -24,13 +23,13 @@
  *     HEARTBEAT       empty. Any message counts; the radio stops after RL_LEASE_MS without one.
  *     STATS_REQ       empty
  */
-#ifndef MTDROP_RADIO_LINK_H
-#define MTDROP_RADIO_LINK_H
+#ifndef MULTIDROP_RADIO_LINK_H
+#define MULTIDROP_RADIO_LINK_H
 
 #include <stddef.h>
 #include <stdint.h>
 
-#define RL_PIPE_NAME "\\\\.\\pipe\\mtdrop-radio"
+#define RL_PIPE_NAME "\\\\.\\pipe\\multidrop-radio"
 #define RL_VERSION 1u
 #define RL_HEADER_SIZE 8u
 #define RL_MAX_PAYLOAD 4096u
@@ -52,7 +51,7 @@ enum rl_type {
 };
 
 enum rl_bye_reason {
-    RL_BYE_TIME_LIMIT = 1,  /* the session's --max-seconds ran out */
+    RL_BYE_TIME_LIMIT = 1,  /* the time is up or the radio was asked to stop */
     RL_BYE_RADIO_ERROR = 2, /* the chip reported an error (bus dead, poll error) */
     RL_BYE_PROTOCOL = 3     /* the client sent a malformed message */
 };
@@ -115,7 +114,7 @@ enum rl_stat {
     RL_ST_RX_FRAMES = 0,   /* frames taken from the chip */
     RL_ST_RX_FORWARDED,    /* sent to the client */
     RL_ST_RX_FILTERED,     /* dropped by the BSSID filter */
-    RL_ST_RX_BAD_FCS,      /* dropped: FCS error */
+    RL_ST_RX_BAD_FCS,      /* unused: the radio drops them unseen */
     RL_ST_RX_OWN,          /* dropped: transmitted by us */
     RL_ST_RX_PIPE_FULL,    /* dropped: the client did not read fast enough */
     RL_ST_TX_SUBMITTED,

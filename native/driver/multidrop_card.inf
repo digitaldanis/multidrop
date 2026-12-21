@@ -1,0 +1,78 @@
+; SPDX-License-Identifier: MIT
+; MultiDrop's driver for the Wi-Fi card (see multidrop_card.c). Based on winawdl's
+; winawdl_regproxy.inf, Copyright (c) 2026 Raphael Richaud, MIT.
+;
+; The cards are named by vendor, device and class only. The maker's driver
+; matches more exactly and therefore always wins: having this package on the
+; computer changes nothing. The card gets this driver only while AirDrop is on,
+; when MultiDrop puts it there on purpose.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = MultiDropRadio
+ClassGuid   = {c04f48d0-000b-4491-aee3-c85d41d1804c}
+Provider    = %Provider%
+CatalogFile = multidrop_card.cat
+DriverVer   = ; stamped by the build
+PnpLockdown = 1
+
+[ClassInstall32]
+AddReg = Class_AddReg
+
+[Class_AddReg]
+HKR,,,,%ClassName%
+HKR,,Icon,,"-5"
+
+[Manufacturer]
+%Provider% = Models, NT$ARCH$.10.0...19041
+
+[Models.NT$ARCH$.10.0...19041]
+%MT7921% = Card, PCI\VEN_14C3&DEV_7961&CC_0280
+%MT7925% = Card, PCI\VEN_14C3&DEV_7925&CC_0280
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+multidrop_card.dll = 1
+
+[DestinationDirs]
+Card_Copy = 13
+
+[Card.NT]
+CopyFiles = Card_Copy
+Include   = WUDFRD.inf
+Needs     = WUDFRD.NT
+
+[Card_Copy]
+multidrop_card.dll
+
+[Card.NT.HW]
+Include = WUDFRD.inf
+Needs   = WUDFRD.NT.HW
+AddReg  = Card_HwAddReg
+
+[Card_HwAddReg]
+; Device object reachable by SYSTEM and Administrators only.
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
+
+[Card.NT.Services]
+Include = WUDFRD.inf
+Needs   = WUDFRD.NT.Services
+
+[Card.NT.Wdf]
+UmdfService               = multidrop_card, Card_Umdf
+UmdfServiceOrder          = multidrop_card
+UmdfDirectHardwareAccess  = AllowDirectHardwareAccess
+UmdfRegisterAccessMode    = RegisterAccessUsingUserModeMapping
+
+[Card_Umdf]
+UmdfLibraryVersion = $UMDFVERSION$
+ServiceBinary      = %13%\multidrop_card.dll
+
+[Strings]
+Provider  = "MultiDrop"
+ClassName = "MultiDrop radio"
+MT7921    = "MediaTek MT7921 (AirDrop is on, Wi-Fi is off)"
+MT7925    = "MediaTek MT7925 (AirDrop is on, Wi-Fi is off)"
+DiskName  = "MultiDrop"

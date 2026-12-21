@@ -1,65 +1,67 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * UMDF 2 function driver that owns the MT7921 PCI function and relays register
- * accesses to a user-mode client. No DMA, no interrupts.
+ * MultiDrop's driver for the Wi-Fi card: it lets one program with system
+ * rights read and write the card's registers, and stops the card when that
+ * program goes away. It runs in user mode (UMDF 2), so a mistake in it cannot
+ * crash Windows, and Windows accepts it without Microsoft's signature. It
+ * knows nothing about the chip: no DMA, no interrupts, no firmware.
  *
- * Derived from winawdl (https://github.com/raph559/winawdl) @ 0db7031,
- * driver/regproxy/regproxy.c, Copyright (c) 2026 Raphael Richaud, MIT.
- * Changes: selects the largest memory resource (MT7921 BAR0, 1 MiB) instead of
- * the first one above a size threshold; own interface GUID and names;
- * REGPROXY_DELAY operation (a wait, for reset pulses replayed on handle close).
+ * Based on the register proxy of winawdl (https://github.com/raph559/winawdl,
+ * driver/regproxy, Copyright (c) 2026 Raphael Richaud, MIT) with the changes of
+ * mtdrop (https://github.com/jp10b/mtdrop): the largest memory window instead
+ * of the first one, and waits in the stop list.
  */
 
 /* windows.h and ntstatus.h both define the common status codes. */
 #define WIN32_NO_STATUS
 #include <windows.h>
 #undef WIN32_NO_STATUS
-#include "mtdrop_proxy_ioctl.h"
+#include "multidrop_card_ioctl.h"
 #include <ntstatus.h>
 #include <wdf.h>
 
-/* The MT7921 register window (BAR0) is 1 MiB; the other two memory resources
- * of the function are 16 KiB and 4 KiB. mt76 uses offsets up to 0xfe24c. */
+/* The register window is 1 MiB (MT7921) or 2 MiB (MT7925); the cards' other
+ * memory resources are a few KiB. */
 #define MIN_BAR_LEN 0x100000u
 
 typedef struct _DEVICE_CONTEXT {
   PVOID bar; /* pseudo base address, only valid for the WDF register macros */
   SIZE_T bar_len;
   PHYSICAL_ADDRESS bar_phys;
-  REGPROXY_OP close_ops[REGPROXY_MAX_CLOSE_OPS];
+  CARD_OP close_ops[CARD_MAX_CLOSE_OPS];
   size_t close_op_count;
   BOOLEAN client_open;
 } DEVICE_CONTEXT;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, GetCtx)
 
 DRIVER_INITIALIZE DriverEntry;
-EVT_WDF_DRIVER_DEVICE_ADD RpEvtDeviceAdd;
-EVT_WDF_DEVICE_PREPARE_HARDWARE RpEvtPrepareHardware;
-EVT_WDF_DEVICE_RELEASE_HARDWARE RpEvtReleaseHardware;
-EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL RpEvtIoDeviceControl;
-EVT_WDF_DEVICE_FILE_CREATE RpEvtFileCreate;
-EVT_WDF_FILE_CLEANUP RpEvtFileCleanup;
+EVT_WDF_DRIVER_DEVICE_ADD CardEvtDeviceAdd;
+EVT_WDF_DEVICE_PREPARE_HARDWARE CardEvtPrepareHardware;
+EVT_WDF_DEVICE_RELEASE_HARDWARE CardEvtReleaseHardware;
+EVT_WDF_IO_QUEUE_IO_DEVICE_CONTROL CardEvtIoDeviceControl;
+EVT_WDF_DEVICE_FILE_CREATE CardEvtFileCreate;
+EVT_WDF_FILE_CLEANUP CardEvtFileCleanup;
 
 NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject,
                      PUNICODE_STRING RegistryPath) {
   WDF_DRIVER_CONFIG cfg;
-  WDF_DRIVER_CONFIG_INIT(&cfg, RpEvtDeviceAdd);
+  WDF_DRIVER_CONFIG_INIT(&cfg, CardEvtDeviceAdd);
   return WdfDriverCreate(DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES,
                          &cfg, WDF_NO_HANDLE);
 }
 
-NTSTATUS RpEvtDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT DeviceInit) {
+NTSTATUS CardEvtDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT DeviceInit) {
   UNREFERENCED_PARAMETER(Driver);
 
   WDF_PNPPOWER_EVENT_CALLBACKS pnp;
   WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&pnp);
-  pnp.EvtDevicePrepareHardware = RpEvtPrepareHardware;
-  pnp.EvtDeviceReleaseHardware = RpEvtReleaseHardware;
+  pnp.EvtDevicePrepareHardware = CardEvtPrepareHardware;
+  pnp.EvtDeviceReleaseHardware = CardEvtReleaseHardware;
   WdfDeviceInitSetPnpPowerEventCallbacks(DeviceInit, &pnp);
 
   WDF_FILEOBJECT_CONFIG files;
-  WDF_FILEOBJECT_CONFIG_INIT(&files, RpEvtFileCreate, WDF_NO_EVENT_CALLBACK,
-                             RpEvtFileCleanup);
+  WDF_FILEOBJECT_CONFIG_INIT(&files, CardEvtFileCreate, WDF_NO_EVENT_CALLBACK,
+                             CardEvtFileCleanup);
   WdfDeviceInitSetFileObjectConfig(DeviceInit, &files,
                                    WDF_NO_OBJECT_ATTRIBUTES);
 
@@ -72,17 +74,17 @@ NTSTATUS RpEvtDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT DeviceInit) {
   NTSTATUS st = WdfDeviceCreate(&DeviceInit, &attr, &dev);
   if (!NT_SUCCESS(st)) return st;
 
-  st = WdfDeviceCreateDeviceInterface(dev, &GUID_DEVINTERFACE_MTDROP_REGPROXY,
+  st = WdfDeviceCreateDeviceInterface(dev, &GUID_DEVINTERFACE_MULTIDROP_CARD,
                                       NULL);
   if (!NT_SUCCESS(st)) return st;
 
   WDF_IO_QUEUE_CONFIG queue;
   WDF_IO_QUEUE_CONFIG_INIT_DEFAULT_QUEUE(&queue, WdfIoQueueDispatchSequential);
-  queue.EvtIoDeviceControl = RpEvtIoDeviceControl;
+  queue.EvtIoDeviceControl = CardEvtIoDeviceControl;
   return WdfIoQueueCreate(dev, &queue, WDF_NO_OBJECT_ATTRIBUTES, WDF_NO_HANDLE);
 }
 
-NTSTATUS RpEvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw,
+NTSTATUS CardEvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw,
                               WDFCMRESLIST Translated) {
   UNREFERENCED_PARAMETER(Raw);
   DEVICE_CONTEXT *ctx = GetCtx(Device);
@@ -107,7 +109,7 @@ NTSTATUS RpEvtPrepareHardware(WDFDEVICE Device, WDFCMRESLIST Raw,
   return STATUS_SUCCESS;
 }
 
-NTSTATUS RpEvtReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Translated) {
+NTSTATUS CardEvtReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Translated) {
   UNREFERENCED_PARAMETER(Translated);
   DEVICE_CONTEXT *ctx = GetCtx(Device);
   if (ctx->bar) {
@@ -119,10 +121,10 @@ NTSTATUS RpEvtReleaseHardware(WDFDEVICE Device, WDFCMRESLIST Translated) {
   return STATUS_SUCCESS;
 }
 
-static BOOLEAN op_is_valid(const REGPROXY_OP *op, SIZE_T bar_len) {
-  if (op->kind == REGPROXY_DELAY) return op->value <= REGPROXY_MAX_DELAY_MS;
+static BOOLEAN op_is_valid(const CARD_OP *op, SIZE_T bar_len) {
+  if (op->kind == CARD_DELAY) return op->value <= CARD_MAX_DELAY_MS;
   if (op->width != 1 && op->width != 2 && op->width != 4) return FALSE;
-  if (op->kind > REGPROXY_DELAY) return FALSE;
+  if (op->kind > CARD_DELAY) return FALSE;
   if (op->offset & (op->width - 1u)) return FALSE;
   return (SIZE_T)op->offset + op->width <= bar_len;
 }
@@ -142,18 +144,18 @@ static void write_reg(WDFDEVICE dev, PUCHAR reg, UCHAR width, ULONG value) {
     WDF_WRITE_REGISTER_UCHAR(dev, reg, (UCHAR)value);
 }
 
-static void run_op(WDFDEVICE dev, PUCHAR reg, REGPROXY_OP *op) {
+static void run_op(WDFDEVICE dev, PUCHAR reg, CARD_OP *op) {
   switch (op->kind) {
-  case REGPROXY_READ:
+  case CARD_READ:
     op->value = read_reg(dev, reg, op->width);
     break;
-  case REGPROXY_WRITE:
+  case CARD_WRITE:
     write_reg(dev, reg, op->width, op->value);
     break;
-  case REGPROXY_SET_BITS:
+  case CARD_SET_BITS:
     write_reg(dev, reg, op->width, read_reg(dev, reg, op->width) | op->value);
     break;
-  case REGPROXY_DELAY:
+  case CARD_DELAY:
     Sleep(op->value);
     break;
   default:
@@ -163,24 +165,24 @@ static void run_op(WDFDEVICE dev, PUCHAR reg, REGPROXY_OP *op) {
 }
 
 static NTSTATUS run_batch(WDFDEVICE dev, const DEVICE_CONTEXT *ctx,
-                          REGPROXY_OP *ops, size_t count) {
+                          CARD_OP *ops, size_t count) {
   /* Reject the whole batch before any op touches hardware. */
   for (size_t i = 0; i < count; i++)
     if (!op_is_valid(&ops[i], ctx->bar_len)) return STATUS_INVALID_PARAMETER;
 
   for (size_t i = 0; i < count; i++)
-    run_op(dev, (PUCHAR)ctx->bar + (ops[i].kind == REGPROXY_DELAY ? 0 : ops[i].offset), &ops[i]);
+    run_op(dev, (PUCHAR)ctx->bar + (ops[i].kind == CARD_DELAY ? 0 : ops[i].offset), &ops[i]);
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS handle_get_info(WDFDEVICE dev, const DEVICE_CONTEXT *ctx,
                                 WDFREQUEST request, size_t *written) {
-  REGPROXY_INFO *info = NULL;
+  CARD_INFO *info = NULL;
   NTSTATUS st = WdfRequestRetrieveOutputBuffer(request, sizeof(*info),
                                                (PVOID *)&info, NULL);
   if (!NT_SUCCESS(st)) return st;
 
-  info->version = REGPROXY_VERSION;
+  info->version = CARD_DRIVER_VERSION;
   info->bar_len = (unsigned int)ctx->bar_len;
   info->bar_phys = (unsigned long long)ctx->bar_phys.QuadPart;
   info->direct_mapped =
@@ -191,7 +193,7 @@ static NTSTATUS handle_get_info(WDFDEVICE dev, const DEVICE_CONTEXT *ctx,
 
 static NTSTATUS handle_batch(WDFDEVICE dev, const DEVICE_CONTEXT *ctx,
                              WDFREQUEST request, size_t *written) {
-  REGPROXY_OP *in = NULL, *ops = NULL;
+  CARD_OP *in = NULL, *ops = NULL;
   size_t in_len = 0, out_len = 0;
   NTSTATUS st = WdfRequestRetrieveInputBuffer(request, sizeof(*in),
                                               (PVOID *)&in, &in_len);
@@ -202,7 +204,7 @@ static NTSTATUS handle_batch(WDFDEVICE dev, const DEVICE_CONTEXT *ctx,
 
   size_t count = in_len / sizeof(*ops);
   if (!ctx->bar) return STATUS_DEVICE_NOT_READY;
-  if (count > REGPROXY_MAX_OPS || in_len % sizeof(*ops) || out_len < in_len)
+  if (count > CARD_MAX_OPS || in_len % sizeof(*ops) || out_len < in_len)
     return STATUS_INVALID_PARAMETER;
 
   /* UMDF gives METHOD_BUFFERED requests separate input and output buffers,
@@ -219,16 +221,16 @@ static NTSTATUS handle_set_close_ops(DEVICE_CONTEXT *ctx, WDFREQUEST request,
     ctx->close_op_count = 0;
     return STATUS_SUCCESS;
   }
-  REGPROXY_OP *ops = NULL;
+  CARD_OP *ops = NULL;
   NTSTATUS st = WdfRequestRetrieveInputBuffer(request, sizeof(*ops),
                                               (PVOID *)&ops, &in_len);
   if (!NT_SUCCESS(st)) return st;
 
   size_t count = in_len / sizeof(*ops);
-  if (count > REGPROXY_MAX_CLOSE_OPS || in_len % sizeof(*ops))
+  if (count > CARD_MAX_CLOSE_OPS || in_len % sizeof(*ops))
     return STATUS_INVALID_PARAMETER;
   for (size_t i = 0; i < count; i++)
-    if (!op_is_valid(&ops[i], ctx->bar_len) || ops[i].kind == REGPROXY_READ)
+    if (!op_is_valid(&ops[i], ctx->bar_len) || ops[i].kind == CARD_READ)
       return STATUS_INVALID_PARAMETER;
 
   RtlCopyMemory(ctx->close_ops, ops, in_len);
@@ -236,7 +238,7 @@ static NTSTATUS handle_set_close_ops(DEVICE_CONTEXT *ctx, WDFREQUEST request,
   return STATUS_SUCCESS;
 }
 
-VOID RpEvtIoDeviceControl(WDFQUEUE Queue, WDFREQUEST Request, size_t OutLen,
+VOID CardEvtIoDeviceControl(WDFQUEUE Queue, WDFREQUEST Request, size_t OutLen,
                           size_t InLen, ULONG Code) {
   UNREFERENCED_PARAMETER(OutLen);
   WDFDEVICE dev = WdfIoQueueGetDevice(Queue);
@@ -244,11 +246,11 @@ VOID RpEvtIoDeviceControl(WDFQUEUE Queue, WDFREQUEST Request, size_t OutLen,
   NTSTATUS st = STATUS_INVALID_DEVICE_REQUEST;
   size_t written = 0;
 
-  if (Code == IOCTL_REGPROXY_GET_INFO)
+  if (Code == IOCTL_CARD_INFO)
     st = handle_get_info(dev, ctx, Request, &written);
-  else if (Code == IOCTL_REGPROXY_BATCH)
+  else if (Code == IOCTL_CARD_BATCH)
     st = handle_batch(dev, ctx, Request, &written);
-  else if (Code == IOCTL_REGPROXY_SET_CLOSE_OPS)
+  else if (Code == IOCTL_CARD_SET_CLOSE_OPS)
     st = handle_set_close_ops(ctx, Request, InLen);
 
   WdfRequestCompleteWithInformation(Request, st, written);
@@ -256,7 +258,7 @@ VOID RpEvtIoDeviceControl(WDFQUEUE Queue, WDFREQUEST Request, size_t OutLen,
 
 /* One client at a time, so the close ops belong to exactly one handle. UMDF
  * has no WdfDeviceInitSetExclusive, hence the manual count. */
-VOID RpEvtFileCreate(WDFDEVICE Device, WDFREQUEST Request,
+VOID CardEvtFileCreate(WDFDEVICE Device, WDFREQUEST Request,
                      WDFFILEOBJECT FileObject) {
   UNREFERENCED_PARAMETER(FileObject);
   DEVICE_CONTEXT *ctx = GetCtx(Device);
@@ -268,13 +270,13 @@ VOID RpEvtFileCreate(WDFDEVICE Device, WDFREQUEST Request,
   WdfRequestComplete(Request, STATUS_SUCCESS);
 }
 
-VOID RpEvtFileCleanup(WDFFILEOBJECT FileObject) {
+VOID CardEvtFileCleanup(WDFFILEOBJECT FileObject) {
   WDFDEVICE dev = WdfFileObjectGetDevice(FileObject);
   DEVICE_CONTEXT *ctx = GetCtx(dev);
   if (ctx->bar)
     for (size_t i = 0; i < ctx->close_op_count; i++)
       run_op(dev,
-             (PUCHAR)ctx->bar + (ctx->close_ops[i].kind == REGPROXY_DELAY
+             (PUCHAR)ctx->bar + (ctx->close_ops[i].kind == CARD_DELAY
                                      ? 0
                                      : ctx->close_ops[i].offset),
              &ctx->close_ops[i]);
