@@ -184,16 +184,16 @@ def test_transfer() -> None:
     from multidrop import winshell
     from multidrop.config import Config
     netsh = ("netsh", "advfirewall")
-    print(run(*netsh, "show", "allprofiles", "state")[1])
-    winshell.allow_network([Config().airdrop.port], [5353])
     run(*netsh, "set", "allprofiles", "state", "on")
+    winshell.allow_network([Config().airdrop.port], [5353])
     try:
         r = subprocess.run([sys.executable, str(ROOT / "native/awdl/tests/test_transfer.py"),
                             str(APP / "multidrop-radio.exe"), str(APP / "multidrop-awdl.exe")],
                            env={**os.environ, "PYTHONUTF8": "1"}, timeout=300)
         check(r.returncode == 0, "an AirDrop transfer over awdl0, through the firewall")
     finally:
-        run(*netsh, "set", "allprofiles", "state", "off")
+        for rule in (winshell.FIREWALL_RULE, winshell.LINK_LOCAL_RULE):
+            run(*netsh, "firewall", "delete", "rule", f"name={rule}")
 
 
 def main() -> None:

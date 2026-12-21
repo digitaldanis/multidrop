@@ -22,6 +22,7 @@ import asyncio
 import hashlib
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -127,9 +128,13 @@ def main(radio: str, awdl: str) -> int:
         time.sleep(3)
         sender = spawn("sender", *inside("a", *python("--send", str(folder / "a"), *map(str, files))))
         sender.wait(150)
-        time.sleep(1)
+        time.sleep(3)                   # until the next line with its counters
+        for side in "ab":
+            frames = re.findall(r"rx action \d+, data (\d+)", logs[f"awdl-{side}"].read_text())
+            print(f"awdl-{side} received {frames[-1]} data frames")
+        crossed = int(frames[-1]) > 300         # not some shortcut inside the system
         inbox = folder / "b" / "inbox"
-        ok = sender.returncode == 0 and all(
+        ok = sender.returncode == 0 and crossed and all(
             (inbox / f.name).is_file() and digest(inbox / f.name) == digest(f) for f in files)
     finally:
         for p in reversed(running):
