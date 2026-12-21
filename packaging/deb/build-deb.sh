@@ -143,14 +143,14 @@ Homepage: https://github.com/digitaldanis/multidrop
 Depends: python3 (>= 3.11), python3-cryptography, python3-zeroconf (>= 0.130),
  python3-dbus-fast, python3-segno, python3-attr, python3-idna,
  python3-typing-extensions, python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1
-Recommends: network-manager, pkexec | policykit-1, curl,
+Recommends: multidrop-radio | owly, network-manager, pkexec | policykit-1, curl,
  gnome-shell-extension-appindicator | plasma-workspace, pipewire-bin, wireplumber,
  gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad,
  gstreamer1.0-pipewire, gstreamer1.0-tools
 Description: AirDrop, Quick Share, LocalSend and AirPlay for Linux
  Share files, your screen and audio with phones, Macs and TVs nearby:
  Quick Share (Android, Samsung), LocalSend, browser download via QR code,
- AirDrop (supported Wi-Fi cards, with Owly), AirPlay screen mirroring
+ AirDrop (supported Wi-Fi cards, with multidrop-radio), AirPlay screen mirroring
  (doubletake, fetched with multidrop-fetch-doubletake) and AirPlay audio
  (PipeWire). GTK desktop app with a top bar menu, CLI and background service.
 EOF

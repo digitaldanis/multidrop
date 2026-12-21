@@ -16,7 +16,7 @@
 set -euo pipefail
 SITE=$(realpath "$1"); shift
 KEY=${APT_KEY_ID:?set APT_KEY_ID to the signing key fingerprint}
-ARCHES="amd64 arm64 armhf i386"     # the package is Architecture: all
+ARCHES="amd64 arm64 armhf i386"     # multidrop is for all, multidrop-radio for amd64 and arm64
 
 mkdir -p "$SITE/pool/main"
 cp "$@" "$SITE/pool/main/"
@@ -24,7 +24,7 @@ cd "$SITE"
 for arch in $ARCHES; do
   dir=dists/stable/main/binary-$arch
   mkdir -p "$dir"
-  apt-ftparchive packages pool > "$dir/Packages"
+  apt-ftparchive --arch "$arch" packages pool > "$dir/Packages"
   gzip -9nkf "$dir/Packages"
 done
 apt-ftparchive \

@@ -69,3 +69,47 @@ jobs:
         with:
           name: MultiDrop-AirDrop-windows
           path: dist/MultiDrop-AirDrop-Setup.exe
+
+  linux:
+    # The radio service for Linux as a package: installed, started and asked.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq dpkg-dev rpm
+      - name: Build multidrop-radio_*.deb and .rpm
+        run: |
+          packaging/radio-linux/build.sh deb
+          packaging/radio-linux/build.sh rpm
+      - name: Install the .deb and ask the service about this computer
+        run: |
+          sudo apt-get install -y ./dist/multidrop-radio_*.deb
+          pip install -e .
+          multidrop airdrop check | tee check.json || true
+          python - <<'PY'
+          import json
+          seen = json.load(open("check.json"))
+          assert seen["installed"] and not seen["ready"], seen      # no Wi-Fi card here
+          PY
+          systemctl status owlyd.service --no-pager
+          sudo apt-get remove -y multidrop-radio
+          ! systemctl is-active owlyd.service
+      - name: The .rpm on Fedora
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -ec '
+            dnf install -y -q /dist/multidrop-radio-*.rpm
+            rpm -V multidrop-radio
+            owly --version
+            ! ldd /usr/libexec/owly/owlyd | grep "not found"'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MultiDrop-radio-${{ matrix.os }}
+          path: |
+            dist/multidrop-radio_*.deb
+            dist/multidrop-radio-*.rpm
