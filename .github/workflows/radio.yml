@@ -76,7 +76,17 @@ jobs:
         shell: pwsh
         run: packaging/windows/radio/build.ps1
       - name: Another computer to send files to
-        run: wsl --install Ubuntu-24.04 --no-launch
+        shell: pwsh
+        timeout-minutes: 15
+        run: |                       # its download hangs now and then
+          foreach ($attempt in 1..3) {
+            $p = Start-Process wsl.exe "--install Ubuntu-24.04 --no-launch" -NoNewWindow -PassThru
+            $null = $p.Handle        # or there is no exit code
+            if ($p.WaitForExit(240000) -and $p.ExitCode -eq 0) { exit 0 }
+            Write-Output "attempt $attempt did not work"
+            Stop-Process $p -Force -ErrorAction SilentlyContinue
+          }
+          exit 1
       - name: Install, try and uninstall
         timeout-minutes: 15
         run: python packaging/windows/radio/test_installed.py
