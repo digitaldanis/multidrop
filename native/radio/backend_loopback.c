@@ -39,7 +39,9 @@ typedef int sock;
 #define ATTEMPTS 8u
 #define HEARD 1024u                 /* numbers of the last frames, to notice repeated ones */
 enum { AIR_FRAME = 1, AIR_ACK = 2 };
-#define AIR_HEADER 7u               /* kind, channel, rate, number */
+#define AIR_HEADER 8u               /* kind, channel, rate, number, part (and LAST_PART) */
+#define LAST_PART 0x80u
+#define PART 1200u                  /* on the way to WSL Windows loses many larger ones, always the same */
 
 static uint8_t mac[6], tuned;
 static char problem[160];
@@ -47,15 +49,18 @@ static struct {
     struct radio_done done;
     uint64_t sent, due;
     uint32_t number, len;
-    uint8_t slot;                   /* in `on_air` */
+    uint8_t slot, rate_500k;        /* slot: in `on_air` */
 } pending[PENDING];
-static uint8_t on_air[PENDING][AIR_HEADER + FRAME_MAX], slot_used[PENDING];
+static uint8_t on_air[PENDING][FRAME_MAX], slot_used[PENDING];
 static uint32_t heard[HEARD];
+static uint8_t incoming[FRAME_MAX];
+static uint32_t incoming_number, incoming_len;
+static uint8_t incoming_part;       /* the one we wait for */
 static unsigned pending_count;
 static uint32_t next_number;
 static uint64_t next_fake;
 static unsigned fakes;
-static uint8_t packet[AIR_HEADER + FRAME_MAX];
+static uint8_t packet[FRAME_MAX];
 static sock air = NO_SOCK;
 
 static void put32(uint8_t *p, uint32_t v) {
@@ -117,13 +122,40 @@ static int start(const struct radio_setup *setup) {
     return RADIO_OK;
 }
 
-static void to_air(const uint8_t *p, size_t len) {
-    (void)send(air, (const char *)p, (int)len, 0);
+static void to_air(uint8_t kind, uint8_t rate_500k, uint32_t number, const uint8_t *frame, uint32_t len) {
+    uint8_t p[AIR_HEADER + PART], part = 0;
+    for (;; part++) {
+        uint32_t n = len < PART ? len : PART;
+        p[0] = kind;
+        p[1] = tuned;
+        p[2] = rate_500k;
+        put32(p + 3, number);
+        p[7] = (uint8_t)(part | (n == len ? LAST_PART : 0));
+        if (n) memcpy(p + AIR_HEADER, frame, n);
+        (void)send(air, (const char *)p, (int)(AIR_HEADER + n), 0);
+        if (n == len) return;
+        frame += n;
+        len -= n;
+    }
 }
 
-static void fill(struct radio_frame *out, uint32_t len, uint8_t rate_500k) {
+/* Puts frames together again. 1 when one is complete; if a part got lost the
+ * sender repeats all of it. */
+static int complete(uint32_t number, uint8_t part, const uint8_t *data, uint32_t n) {
+    if (!(part & ~LAST_PART)) {
+        incoming_number = number;
+        incoming_len = incoming_part = 0;
+    }
+    if (number != incoming_number || (part & ~LAST_PART) != incoming_part || incoming_len + n > FRAME_MAX) return 0;
+    memcpy(incoming + incoming_len, data, n);
+    incoming_len += n;
+    incoming_part++;
+    return part & LAST_PART ? incoming_len >= 24u : 0;
+}
+
+static void fill(struct radio_frame *out, const uint8_t *frame, uint32_t len, uint8_t rate_500k) {
     memset(out, 0, sizeof(*out));
-    out->data = packet + AIR_HEADER;
+    out->data = frame;
     out->len = len;
     out->time_us = clock_us();
     out->channel = tuned;
@@ -135,29 +167,21 @@ static void fill(struct radio_frame *out, uint32_t len, uint8_t rate_500k) {
 static int from_air(struct radio_frame *out) {
     for (;;) {
         int n = (int)recv(air, (char *)packet, sizeof(packet), 0);
-        const uint8_t *frame = packet + AIR_HEADER;
+        uint32_t number;
         if (n < 0) return RADIO_NOTHING; /* also Windows' "nobody there yet" */
         if ((uint32_t)n < AIR_HEADER || packet[1] != tuned) continue;
+        number = get32(packet + 3);
         if (packet[0] == AIR_ACK) {
-            uint32_t number = get32(packet + 3);
             for (unsigned i = 0; i < pending_count; i++)
                 if (pending[i].number == number && pending[i].done.acked == RL_ACK_NO) {
                     pending[i].done.acked = RL_ACK_YES;
                     pending[i].due = 0;
                 }
-        } else if (packet[0] == AIR_FRAME && (uint32_t)n >= AIR_HEADER + 24u) {
-            if (memcmp(frame + 4, mac, 6) == 0) {
-                uint8_t ack[AIR_HEADER];
-                memcpy(ack, packet, sizeof(ack));
-                ack[0] = AIR_ACK;
-                to_air(ack, sizeof(ack));
-            }
-            {
-                uint32_t number = get32(packet + 3);
-                if (heard[number % HEARD] == number) continue;
-                heard[number % HEARD] = number;
-            }
-            fill(out, (uint32_t)n - AIR_HEADER, packet[2]);
+        } else if (packet[0] == AIR_FRAME && complete(number, packet[7], packet + AIR_HEADER, (uint32_t)n - AIR_HEADER)) {
+            if (memcmp(incoming + 4, mac, 6) == 0) to_air(AIR_ACK, packet[2], number, NULL, 0);
+            if (heard[number % HEARD] == number) continue;
+            heard[number % HEARD] = number;
+            fill(out, incoming, incoming_len, packet[2]);
             return RADIO_ONE;
         }
     }
@@ -167,7 +191,7 @@ static int receive(struct radio_frame *out) {
     static const uint8_t peer[6] = {0x02, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e};
     static const uint8_t awdl[6] = {0x00, 0x25, 0x00, 0xff, 0x94, 0x73};
     static const uint8_t sync[8] = {127, 0x00, 0x17, 0xf2, 8, 0x10, 0, 0};
-    uint8_t *f = packet + AIR_HEADER;
+    uint8_t *f = packet;
     int beacon = fakes & 1u;
     if (air != NO_SOCK) return from_air(out);
     if (clock_us() < next_fake) return RADIO_NOTHING;
@@ -181,7 +205,7 @@ static int receive(struct radio_frame *out) {
     f[23] = (uint8_t)(fakes >> 4);
     fakes++;
     if (!beacon) memcpy(f + 24, sync, sizeof(sync));
-    fill(out, beacon ? 36 : 40, 12);
+    fill(out, f, beacon ? 36 : 40, 12);
     return RADIO_ONE;
 }
 
@@ -199,18 +223,14 @@ static int transmit(const uint8_t *frame, uint32_t len, uint8_t rate_500k, uint3
     pending[i].due = pending[i].sent + (unicast ? ACK_WAIT_US : 1000u);
     pending_count++;
     if (air != NO_SOCK && len <= FRAME_MAX) {
-        uint8_t *p, slot = 0;
+        uint8_t slot = 0;
         while (slot_used[slot]) slot++; /* as many as there are pending ones */
         slot_used[slot] = 1;
         pending[i].slot = slot;
-        pending[i].len = AIR_HEADER + len;
-        p = on_air[slot];
-        p[0] = AIR_FRAME;
-        p[1] = tuned;
-        p[2] = rate_500k;
-        put32(p + 3, next_number);
-        memcpy(p + AIR_HEADER, frame, len);
-        to_air(p, AIR_HEADER + len);
+        pending[i].len = len;
+        pending[i].rate_500k = rate_500k;
+        memcpy(on_air[slot], frame, len);
+        to_air(AIR_FRAME, rate_500k, next_number, frame, len);
     }
     return RADIO_OK;
 }
@@ -220,7 +240,7 @@ static int done(struct radio_done *out) {
     for (unsigned i = 0; i < pending_count; i++) {
         if (pending[i].due > now) continue;
         if (pending[i].len && pending[i].done.acked == RL_ACK_NO && pending[i].done.attempts < ATTEMPTS) {
-            to_air(on_air[pending[i].slot], pending[i].len);
+            to_air(AIR_FRAME, pending[i].rate_500k, pending[i].number, on_air[pending[i].slot], pending[i].len);
             pending[i].done.attempts++;
             pending[i].due = now + ACK_WAIT_US;
             continue;
