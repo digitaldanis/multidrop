@@ -501,3 +501,16 @@ async def test_two_computers_airdrop_over_a_real_interface(interface, make_confi
     finally:
         for d in pair:
             await d.stop()
+
+
+def test_every_interface_number_works_as_a_scope():
+    """Number 25 did not: "%25" is also how URLs write "%"."""
+    import socket
+
+    from multidrop.backends.airdrop.client import url_for
+    for number in (1, 2, 24, 25, 26, 125, 250, 254, 2525):
+        host = url_for(f"fe80::1%{number}", 8770, "/Ask").raw_host      # what aiohttp connects to
+        info = socket.getaddrinfo(host, 8770, type=socket.SOCK_STREAM, flags=socket.AI_NUMERICHOST)
+        assert info[0][4] == (info[0][4][0], 8770, 0, number)
+    assert url_for("192.168.0.7", 8770, "/Ask").raw_host == "192.168.0.7"
+    assert url_for("fe80::1%awdl0", 8770, "/Ask").raw_host == "fe80::1%awdl0"

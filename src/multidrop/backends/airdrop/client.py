@@ -86,6 +86,10 @@ def build_ask(our_name: str, sender_id: str, model: str, paths: list[Path],
 
 
 def url_for(host: str, port: int, path: str) -> yarl.URL:
+    # Interface number 25: yarl takes "%25" for an escaped "%" with nothing after it.
+    # The leading zero changes nothing for the system.
+    if host.endswith("%25"):
+        host = host[:-2] + "025"
     return yarl.URL.build(scheme="https", host=host, port=port, path=path)
 
 
