@@ -85,6 +85,8 @@ async def send(folder: Path) -> int:
             found = await client.discover(4)
             print(f"search {attempt + 1}: {[d.name for d in found]} "
                   f"after {time.monotonic() - begun:.1f} s", flush=True)
+            if time.monotonic() - begun > 9:
+                raise SystemExit("found somebody but could not reach them")
             if found:
                 break
         device = next(d for d in found if d.name == "Receiver")

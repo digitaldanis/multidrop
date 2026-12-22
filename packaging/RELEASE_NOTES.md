@@ -16,6 +16,8 @@ Share files, your screen and audio with devices nearby – Linux and Windows.
   how it goes. Other cards (Intel, Realtek) are not supported on Windows yet;
   if you used nekodrop with 0.3, stay on 0.3 for now. iPhones reach every PC
   with the LocalSend app, as before.
+- **Sending from Windows** – the first search could take 15 seconds and find
+  nobody, because the connection went out through the wrong network adapter.
 - **AirDrop on Linux** – the new package `multidrop-radio` comes along with
   `apt install multidrop`; there is an .rpm for Fedora. An installed Owly or
   omdrop-owl keeps working.

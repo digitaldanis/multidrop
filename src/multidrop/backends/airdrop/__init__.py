@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import logging
 import secrets
+import sys
 import tempfile
 from pathlib import Path
 
@@ -129,9 +130,18 @@ class AirDropBackend(Backend):
     @property
     def http(self) -> aiohttp.ClientSession:
         if self._http is None:
-            self._http = aiohttp.ClientSession(connector=aiohttp.TCPConnector(
-                ssl=self.identity.client_ssl_context(), force_close=True))
+            self._http = aiohttp.ClientSession(connector=self._connector(force_close=True))
         return self._http
+
+    def _connector(self, **options) -> aiohttp.TCPConnector:
+        """On Windows asyncio loses the scope ("%23") of the address it connects
+        to, and Windows then tries AWDL's addresses on some other adapter until
+        the time is up. So tie the connection to ours."""
+        if sys.platform == "win32":
+            address, _, scope = self._bind().partition("%")
+            if scope:
+                options["local_addr"] = (address, 0, 0, int(scope))
+        return aiohttp.TCPConnector(ssl=self.identity.client_ssl_context(), **options)
 
     async def start(self, on_offer: OfferHandler | None = None,
                     on_event: EventHandler = _noop_event) -> None:
@@ -231,8 +241,8 @@ class AirDropBackend(Backend):
                 receiver = await self._ready(device.address, device.port)
                 # sharingd retires the Discover handler after its response.
                 # Ask needs a NEW connection; Upload must reuse the Ask one.
-                async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(
-                        ssl=self.identity.client_ssl_context(), limit=1)) as transfer:
+                async with aiohttp.ClientSession(
+                        connector=self._connector(limit=1)) as transfer:
                     await client.send(transfer, device.address, device.port,
                                       our_name=self.config.alias, sender_id=self.service_id,
                                       model=self.ad.model, paths=paths, urls=urls,
