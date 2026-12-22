@@ -15,6 +15,7 @@ Endpoints:
   GET  /api/devices[?refresh=1]    devices grouped by name, protocols by preference
   GET  /api/airdrop                AirDrop state and what this computer can do
   POST /api/airdrop                {"on": true, "minutes": 1..60} or {"on": false}
+  POST /api/airdrop/install        set up the radio (Windows asks for permission)
   GET  /api/airplay[?timeout=3]     AirPlay receivers: name, ip, model, screen, audio
   GET  /api/offers                 pending incoming offers
   POST /api/offers/{id}            {"accept": true|false, "files": [ids]?}; files
@@ -144,6 +145,13 @@ async def airdrop_set(request: web.Request) -> web.Response:
             control.turn_on(minutes) if body["on"] else control.turn_off()))
     except ValueError as e:
         return _json_error(400, str(e))
+    except TransferError as e:
+        return _json_error(409, str(e))
+
+
+async def airdrop_install(request: web.Request) -> web.Response:
+    try:
+        return web.json_response(await asyncio.shield(request.app[DAEMON].airdrop.install()))
     except TransferError as e:
         return _json_error(409, str(e))
 
@@ -419,6 +427,7 @@ def build_app(daemon: Daemon, token: str) -> web.Application:
         web.get("/api/devices", devices),
         web.get("/api/airdrop", airdrop_get),
         web.post("/api/airdrop", airdrop_set),
+        web.post("/api/airdrop/install", airdrop_install),
         web.get("/api/airplay", airplay),
         web.get("/api/offers", offers),
         web.post("/api/offers/{id}", answer_offer),

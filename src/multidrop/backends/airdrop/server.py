@@ -35,6 +35,7 @@ from .http import AirDropRunner
 log = logging.getLogger(__name__)
 
 ACCEPT_VALID = 600            # seconds between accepted /Ask and /Upload
+UPLOAD_SOON = 60              # so long after an accepted /Ask we count as busy
 MAX_PLIST = 1 << 20
 MIN_FREE = 512 * 1024 * 1024  # keep this much disk space free
 DECLINED = 401                # /Ask answer when the user declines (see above)
@@ -94,7 +95,14 @@ class AirDropServer:
         self.on_event = on_event
         # address -> (deadline, sender, single text file expected)
         self._accepted: dict[str, tuple[float, str, bool]] = {}
+        self._uploads = 0             # running right now
         self._runner: web.AppRunner | None = None
+
+    @property
+    def busy(self) -> bool:
+        """Is a transfer running, or accepted and about to start?"""
+        soon = time.monotonic() + ACCEPT_VALID - UPLOAD_SOON
+        return self._uploads > 0 or any(a[0] > soon for a in self._accepted.values())
 
     async def start(self) -> None:
         app = web.Application()
@@ -180,6 +188,13 @@ class AirDropServer:
             decision.cancel()
 
     async def _upload(self, request: web.Request) -> web.Response:
+        self._uploads += 1
+        try:
+            return await self._receive(request)
+        finally:
+            self._uploads -= 1
+
+    async def _receive(self, request: web.Request) -> web.Response:
         address = request.remote or "?"
         deadline, sender, text = self._accepted.pop(address, (0.0, "", False))
         if deadline < time.monotonic():

@@ -60,7 +60,7 @@ async def test_refusal_and_wrong_channel(owlyd, private_bus):
 
 async def test_not_installed(private_bus):
     probe = await OwlyRadio(private_bus).probe()
-    assert not probe.installed and "needs Owly" in probe.say and probe.url
+    assert not probe.installed and "multidrop-radio" in probe.say and probe.url
 
 
 async def test_no_system_bus():

@@ -133,6 +133,10 @@ class AirDropConfig:
     # `enabled` or the AirDrop switch: for radio programs that bring it up by
     # themselves (docs/AIRDROP.md). On by default on Windows.
     follow: bool = sys.platform == "win32"
+    # Where the Wi-Fi is off while AirDrop is on: turn AirDrop off by itself
+    # this many seconds after the last finished transfer (0 = only when the
+    # time is up).
+    end_after_transfer: float = 15.0
     # When the radio needs channel 6, 44 or 149 and the Wi-Fi is on another
     # one: move to the same network on one of them while AirDrop is on.
     switch_channel: bool = True

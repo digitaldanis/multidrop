@@ -52,7 +52,8 @@ matter which phone is in front of you: send a file, it arrives.
 | **AirPlay screen mirroring** | ✅³ | ✅ | Apple TV, Mac, AirPlay TVs (Samsung, LG, Roku …) |
 | **AirPlay audio** | ✅⁴ | ✅ | Apple TV, HomePod, Sonos, AirPlay speakers |
 
-<sub>¹ new: with a supported Wi-Fi card and nekodrop's radio, see
+<sub>¹ new and experimental: with a MediaTek MT7921, MT7922 (AMD RZ616) or
+MT7925 Wi-Fi card, see
 [AirDrop](docs/AIRDROP.md). Without one, iPhones use the free LocalSend app.
 ² needs a supported Wi-Fi card, see [AirDrop](docs/AIRDROP.md).
 ³ with MultiDrop-Setup.exe; the portable MultiDrop.exe has no mirroring.
@@ -71,6 +72,8 @@ LocalSend there.</sub>
    admin rights.
 3. Click **Yes** when Windows asks once, so phones on your Wi-Fi can reach your
    PC (a firewall rule for devices on your local network only).
+4. If your Wi-Fi card can do AirDrop, setup offers it. See
+   [AirDrop](docs/AIRDROP.md) for what that changes.
 
 Don't want to install anything? Take the portable **MultiDrop.exe** from the
 same page. Uninstall any time in *Settings → Apps*.
@@ -88,8 +91,9 @@ echo "deb [signed-by=/usr/share/keyrings/multidrop-archive-keyring.gpg] https://
 sudo apt update && sudo apt install multidrop
 ```
 
-Or grab `multidrop_*_all.deb` from [Releases](../../releases/latest) and run
-`sudo apt install ./multidrop_*_all.deb`. For AirPlay mirroring, run
+This brings the AirDrop radio (`multidrop-radio`) along. Or grab both packages
+from [Releases](../../releases/latest) and run
+`sudo apt install ./multidrop_*_all.deb ./multidrop-radio_*_amd64.deb`. For AirPlay mirroring, run
 `multidrop-fetch-doubletake` once.
 
 ### Fedora, Arch, openSUSE and other distributions
@@ -101,7 +105,8 @@ git clone https://github.com/digitaldanis/multidrop.git ~/multidrop
 
 Needs Python ≥ 3.11, GTK 4 and libadwaita. The installer needs no root and
 tells you if a system package is missing. Uninstall with
-`tools/install-desktop.sh --remove`.
+`tools/install-desktop.sh --remove`. AirDrop needs a system service on top, see
+[AirDrop](docs/AIRDROP.md#linux).
 
 ## How to use it
 
@@ -129,27 +134,30 @@ and pick them.
 
 ## AirDrop
 
-AirDrop needs Apple's own Wi-Fi link, AWDL. MultiDrop speaks AirDrop and
-leaves the Wi-Fi card to a separate program that you install once:
+AirDrop needs Apple's own Wi-Fi link, AWDL, which normal Wi-Fi drivers cannot
+do. MultiDrop brings its own radio for it, with nothing else to install. Flip the
+**AirDrop** switch: this computer shows up on iPhones, iPads and Macs nearby, and
+when the time is up the Wi-Fi card goes back to normal.
 
-- **Linux:** [Owly](https://github.com/t4t5/owly), for about 25 Wi-Fi cards from
-  Intel, MediaTek and Realtek: `tools/install-airdrop.sh`
-- **Windows:** [nekodrop](https://github.com/zheznanohana/nekodrop), for most
-  current Intel and MediaTek cards. New in 0.3, tested without an iPhone so far.
+- **Linux:** about 25 Wi-Fi cards from Intel, MediaTek and Realtek.
+- **Windows:** MediaTek MT7921 (also sold as AMD RZ608), MT7922 (AMD RZ616) and
+  MT7925 for now; the PC has no Wi-Fi while AirDrop is on, and gets it back by
+  itself shortly after a transfer. New in 0.4 and experimental: tested on Windows with a pretended
+  card, not yet with a real one and an iPhone. Got such a card? Your
+  [report](../../issues/new/choose) helps a lot.
 
-Then flip the **AirDrop** switch in MultiDrop. It turns the radio on, shows
-this computer to iPhones, iPads and Macs, and gives the Wi-Fi back when the
-time is up. `multidrop airdrop check` tells what your computer can do; the
-details are in [docs/AIRDROP.md](docs/AIRDROP.md).
+`multidrop airdrop check` tells what your computer can do. What the radio changes
+on your PC and how to get rid of it: [docs/AIRDROP.md](docs/AIRDROP.md).
 
 ## FAQ
 
 <details>
 <summary><b>Is there AirDrop for Windows?</b></summary>
 
-Yes, since 0.3, if your Wi-Fi card can do it: install nekodrop's radio once
-and flip the AirDrop switch in MultiDrop – see [AirDrop](docs/AIRDROP.md). It
-is new, so please report how it goes. Without such a card iPhones send to and
+Yes, if the PC has a MediaTek MT7921, MT7922 (AMD RZ616) or MT7925 Wi-Fi card: MultiDrop brings the
+driver and the radio for it, you flip the AirDrop switch – see
+[AirDrop](docs/AIRDROP.md). It is new and experimental, so please report how it
+goes. Without such a card iPhones send to and
 receive from the PC with the free LocalSend app, and Android and Samsung
 phones use their built-in Quick Share anyway.
 </details>
@@ -276,8 +284,8 @@ LocalSend app; the Windows build, installer and app window; Windows AirPlay
 audio against shairport-sync; screen mirroring against doubletake's test
 receiver.
 
-**Not verified yet:** AirPlay audio on HomePod, Windows on more
-hardware. [Device
+**Not verified yet:** AirDrop on Windows with a real card and an iPhone,
+AirPlay audio on HomePod, Windows on more hardware. [Device
 reports](../../issues/new/choose) are very welcome – "Galaxy S24 → Windows 11
 works" helps a lot.
 
@@ -315,8 +323,10 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[test]" && .venv/bin/pytest 
 
 ```
 src/multidrop/     service, protocols, Linux desktop app, Windows app
+src/multidrop_radio/  Windows service that lends the Wi-Fi card to AirDrop
+native/            the AirDrop radio itself in C: driver, chips, AWDL
 tests/             unit, loopback and interop tests
-tools/             install-desktop.sh, fetch-doubletake.sh, install-airdrop.sh, build_site.py, dev/
+tools/             install-desktop.sh, fetch-doubletake.sh, build_site.py, dev/
 site/              website texts in every language and guide pages (GitHub Pages)
 data/              icons, systemd unit
 packaging/         .deb and APT repository, Windows build and installer, release notes
@@ -333,6 +343,10 @@ Built on the work of [NearDrop](https://github.com/grishka/NearDrop),
 [rquickshare](https://github.com/Martichou/rquickshare),
 [LocalSend](https://github.com/localsend/localsend),
 [Owly](https://github.com/t4t5/owly), [OWL](https://github.com/seemoo-lab/owl),
+[mtdrop](https://github.com/jp10b/mtdrop),
+[winawdl](https://github.com/raph559/winawdl),
+[awdl-windows](https://github.com/3esmit/awdl-windows),
+[mt76](https://github.com/openwrt/mt76),
 [OpenDrop](https://github.com/seemoo-lab/opendrop),
 [omdrop-plugin](https://github.com/brentkearney/omdrop-plugin),
 [doubletake](https://github.com/omarroth/doubletake) and

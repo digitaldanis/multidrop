@@ -189,7 +189,14 @@ if gnome && have gnome-extensions; then
   fi
 fi
 if ! have owly && [ ! -x /usr/lib/omdrop/omdrop-discoverable ]; then
-  echo "note: for AirDrop run tools/install-airdrop.sh once (see docs/AIRDROP.md)."
+  release="https://github.com/digitaldanis/multidrop/releases/latest"
+  case $family:$(uname -m) in
+    debian:*) how="install multidrop-radio_*.deb from $release" ;;
+    fedora:x86_64) how="install multidrop-radio-*.rpm from $release" ;;
+    *) how="run packaging/radio-linux/build.sh install (needs Rust)" ;;
+  esac
+  echo "note: AirDrop needs MultiDrop's radio service, which has to be installed as root:"
+  echo "      $how"
   echo "      Quick Share and LocalSend work without it."
 fi
 

@@ -6,17 +6,19 @@ from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 
 from multidrop.config import AirDropConfig
+from multidrop.core import TransferError
 
 
 @dataclass
 class Probe:
     """What a radio says about itself. `say` is for the user: what stands in
-    the way, or how to get the program."""
+    the way."""
     installed: bool = False
     ready: bool = False
     say: str = ""
     card: str = ""
-    url: str = ""                 # where to get the program, if it is missing
+    can_install: bool = False     # Radio.install() can set it up from here
+    url: str = ""                 # where to get it, if that is not possible
     keeps_wifi: bool | None = None      # normal Wi-Fi stays on; None = unknown
     wrong_channel: bool = False   # only the Wi-Fi's channel is in the way
     details: dict = field(default_factory=dict)
@@ -30,6 +32,8 @@ class Radio(ABC):
     radio must end its session by itself if MultiDrop dies."""
 
     name = ""                     # shown to the user
+    ended = ""                    # why alive() said no, if the radio knows
+    overtime = 0                  # seconds it stays up past start()'s, for a running transfer
 
     @abstractmethod
     async def probe(self) -> Probe:
@@ -43,6 +47,10 @@ class Radio(ABC):
     async def stop(self) -> None:
         """Give the Wi-Fi card back, also after a start() that failed halfway.
         Does nothing if there is nothing of ours to undo."""
+
+    async def install(self) -> None:
+        """Set up what is missing; the system may ask for admin rights."""
+        raise TransferError("AirDrop cannot be set up from here")
 
     def in_charge(self) -> bool:
         """Does `awdl0` belong to this radio, even while MultiDrop has not asked

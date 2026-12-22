@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "multidrop"
-version = "0.3.1"
+version = "0.4.0"
 description = "AirDrop, Quick Share, LocalSend and AirPlay in one app for Windows and Linux"
 requires-python = ">=3.11"
 readme = "README.md"

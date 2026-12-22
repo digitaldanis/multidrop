@@ -291,7 +291,7 @@ def llms_txt(en: dict, guides: list[dict]) -> str:
 
 - Platforms: Windows 10 and 11 (installer and portable .exe), Linux (Ubuntu/Debian APT repository, .deb, installer script for Fedora, Arch, openSUSE).
 - Quick Share / Nearby Share: send and receive on Windows and Linux; appears in the share menu of Android and Samsung phones, no app or Google account needed; QR code pairing for Samsung phones.
-- AirDrop: native send and receive with iPhone, iPad and Mac. Linux: about 25 Wi-Fi cards (Intel, MediaTek, Realtek) with the Owly radio service. Windows: since 0.3 with the nekodrop radio on supported Intel, MediaTek and Realtek cards (new). Without such a card, iPhones use LocalSend.
+- AirDrop: native send and receive with iPhone, iPad and Mac. MultiDrop brings the radio (AWDL) for it. Linux: about 25 Wi-Fi cards (Intel, MediaTek, Realtek). Windows: since 0.4, experimental, with MediaTek MT7921 and MT7925 cards. Without such a card, iPhones use LocalSend.
 - LocalSend: compatible in both directions on Windows and Linux.
 - Web app: {BASE}web/ is an installable browser edition (PWA) for sending files, text and links browser to browser on the same Wi-Fi, without installing anything; AirDrop, Quick Share, LocalSend and AirPlay need the desktop app.
 - Browser download: any phone downloads files from the PC by scanning a QR code and entering a PIN, no app needed.

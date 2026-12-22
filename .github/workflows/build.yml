@@ -35,6 +35,12 @@ jobs:
       - run: pip install -e ".[test]"
       - run: pytest -q -rs
 
+  radio:
+    # AirDrop's radio for Windows (native/): builds and tries it.
+    uses: ./.github/workflows/radio.yml
+    permissions:
+      contents: read
+
   mirror-windows:
     # AirPlay screen mirroring engine for the installer: doubletake with
     # packaging/windows/doubletake/windows-support.patch and a trimmed GStreamer.
@@ -123,7 +129,7 @@ jobs:
           path: build/mirror
 
   windows:
-    needs: [mirror-windows]
+    needs: [mirror-windows, radio]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -134,13 +140,17 @@ jobs:
         with:
           name: mirror-windows
           path: build/mirror
+      - uses: actions/download-artifact@v8
+        with:
+          name: MultiDrop-AirDrop-windows
+          path: dist
       - run: pip install ".[windows]" pyinstaller
       - name: Build MultiDrop.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name MultiDrop
           --icon data/icons/multidrop.ico
           --add-data "data/icons/multidrop.png;data/icons"
-          --collect-all multidrop --collect-all zeroconf --collect-all soundcard --collect-all webview
+          --collect-all multidrop --collect-all multidrop_radio --collect-all zeroconf --collect-all soundcard --collect-all webview
           --hidden-import pystray._win32
           packaging/windows/launch.py
       - name: Self-test (starts Quick Share + LocalSend, checks the API)
@@ -169,6 +179,8 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          # v0.4.0-beta1 installs as that, so the final version sees that it is newer.
+          if ($env:GITHUB_REF_NAME -match '^v(\d.*-.+)$') { $version = $Matches[1] }
           & $iscc /Q "/DAppVersion=$version" packaging\windows\multidrop.iss
           if ($LASTEXITCODE) { throw "iscc failed: $LASTEXITCODE" }
       - name: Install, check and uninstall
@@ -202,7 +214,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test-linux, test-windows, windows, deb]
+    needs: [test-linux, test-windows, windows, deb, radio]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -218,6 +230,15 @@ jobs:
         with:
           name: MultiDrop-windows
           path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: MultiDrop-AirDrop-windows
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MultiDrop-radio-*
+          merge-multiple: true
+          path: dist
       - name: Linux bundle
         run: |
           name=MultiDrop-linux-${GITHUB_REF_NAME}
@@ -225,10 +246,14 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/*
-          --title "MultiDrop $GITHUB_REF_NAME"
-          --notes-file packaging/RELEASE_NOTES.md
+        # v0.4.0-beta1: a pre-release for testers, Windows only. releases/latest and
+        # the APT repository stay on the last finished version.
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) files=(dist/*.exe); flags=(--prerelease --notes-file packaging/BETA_NOTES.md) ;;
+            *)   files=(dist/*);     flags=(--notes-file packaging/RELEASE_NOTES.md) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --title "MultiDrop $GITHUB_REF_NAME" "${flags[@]}"
 
   pages:
     # Website on GitHub Pages (gh-pages branch, next to the APT repository),
@@ -287,7 +312,7 @@ jobs:
   apt-repo:
     # Signed APT repository on GitHub Pages (gh-pages branch):
     #   sudo apt install multidrop   after adding it once, see README.
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: [release]
     runs-on: ubuntu-24.04
     concurrency: gh-pages
@@ -300,6 +325,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: MultiDrop-deb
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MultiDrop-radio-*
+          merge-multiple: true
           path: dist
       - name: Update and sign the repository
         env:

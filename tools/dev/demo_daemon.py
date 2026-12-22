@@ -34,7 +34,7 @@ PHONES = [Device("airdrop", "a1", "Anna’s iPhone", "fe80::1%awdl0", 8771, "iPh
 
 
 class DemoRadio(radios.Radio):
-    name = "Owly"
+    name = "MultiDrop's AirDrop radio"
     result = radios.Probe(installed=True, ready=True, card="mt7925e", keeps_wifi=True)
 
     async def probe(self):
@@ -78,10 +78,10 @@ async def commands(daemon: DemoDaemon, stop: asyncio.Event) -> None:
                  OfferFile("2", "IMG_2042.MOV", 48_200_000)])))
         elif line == "needs-setup":
             DemoRadio.result = radios.Probe(
-                say="Your Intel(R) Wi-Fi 6E AX211 can do AirDrop. Windows' own driver cannot, so "
-                    "install nekodrop (free, open source) once; MultiDrop then turns AirDrop on "
-                    "from here.", url="https://github.com/zheznanohana/nekodrop/releases/latest",
-                card="Intel(R) Wi-Fi 6E AX211", keeps_wifi=True)
+                say="The MediaTek Wi-Fi 7 MT7925 in this PC can do AirDrop, but not with Windows' "
+                    "driver. MultiDrop brings a small driver of its own for the minutes AirDrop is "
+                    "on. To set it up, Windows asks for permission once.",
+                can_install=True, card="MediaTek Wi-Fi 7 MT7925", keeps_wifi=False)
         elif line == "ready":
             DemoRadio.result = DemoDaemon.ready
     stop.set()

@@ -4,6 +4,7 @@
 
 const $ = (sel) => document.querySelector(sel);
 const AIRDROP_MINUTES = 30;
+const AIRDROP_MINUTES_WITHOUT_WIFI = 10;       // as long as iPhones are visible to everyone
 const PROTO = { quickshare: "Quick Share", localsend: "LocalSend", airdrop: "AirDrop" };
 let token = "";
 let groups = [];
@@ -77,24 +78,41 @@ function showAirdrop(a) {
   }
 }
 
-function airdropPanel(title, text, { url, confirm } = {}) {
+function airdropPanel(title, text, { url, can_install: install, confirm } = {}) {
   $("#airdrop-title").textContent = title;
   $("#airdrop-text").textContent = text;
   $("#airdrop-get").hidden = !url;
   if (url) $("#airdrop-get").href = url;
+  $("#airdrop-install").hidden = !install;
   $("#airdrop-confirm").hidden = !confirm;
   $("#airdrop-panel").hidden = false;
 }
 
-async function switchAirdrop(on) {
+async function switchAirdrop(on, minutes = AIRDROP_MINUTES) {
   $("#airdrop-panel").hidden = true;
   try {
     showAirdrop(await api("/api/airdrop", { method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ on, minutes: AIRDROP_MINUTES }) }));
+      body: JSON.stringify({ on, minutes }) }));
     if (on) loadDevices(true);
   } catch (e) {
     airdropPanel("AirDrop is off", e.message);
+  }
+}
+
+async function installAirdrop() {
+  const button = $("#airdrop-install");
+  button.disabled = true;
+  button.textContent = "Setting up …";
+  try {
+    await api("/api/airdrop/install", { method: "POST" });
+    $("#airdrop-panel").hidden = true;
+    await toggleAirdrop();
+  } catch (e) {
+    airdropPanel("AirDrop is not set up", e.message, { can_install: true });
+  } finally {
+    button.disabled = false;
+    button.textContent = "Set up";
   }
 }
 
@@ -103,11 +121,12 @@ async function toggleAirdrop() {
   if (airdrop.state === "on") { switchAirdrop(false); return; }
   const { setup } = await api("/api/airdrop");
   if (!setup.ready && !setup.wrong_channel) {
-    airdropPanel(setup.url ? "One step before AirDrop" : "AirDrop doesn’t work here", setup.say, setup);
+    airdropPanel(setup.url || setup.can_install ? "One step before AirDrop" : "AirDrop doesn’t work here", setup.say, setup);
   } else if (setup.keeps_wifi === false) {
-    airdropPanel(`Turn AirDrop on for ${AIRDROP_MINUTES} minutes?`,
-      "This Wi-Fi card can do either AirDrop or normal Wi-Fi. The Wi-Fi is off while AirDrop " +
-      "is on and comes back by itself.", { confirm: true });
+    airdropPanel("Turn AirDrop on for one transfer?",
+      "This Wi-Fi card can do either AirDrop or normal Wi-Fi. The Wi-Fi goes off now and comes back " +
+      `by itself after the transfer, or after ${AIRDROP_MINUTES_WITHOUT_WIFI} minutes. A network cable keeps working.`,
+      { confirm: true });
   } else {
     switchAirdrop(true);
   }
@@ -691,7 +710,8 @@ function init() {
   $("#refresh").addEventListener("click", () => loadDevices(true));
   $("#airdrop-switch").addEventListener("click", () =>
     toggleAirdrop().catch((e) => airdropPanel("AirDrop is off", e.message)));
-  $("#airdrop-confirm").addEventListener("click", () => switchAirdrop(true));
+  $("#airdrop-confirm").addEventListener("click", () => switchAirdrop(true, AIRDROP_MINUTES_WITHOUT_WIFI));
+  $("#airdrop-install").addEventListener("click", installAirdrop);
   $("#airdrop-close").addEventListener("click", () => { $("#airdrop-panel").hidden = true; });
   setInterval(() => showAirdrop(airdrop), 20000);       // the minutes left
   makeDropTarget($("#qr-card"), (files) => upload({ qr: true }, files, "QR code"),

@@ -394,7 +394,8 @@ class MultidropApp(Adw.Application):
             elif setup.get("keeps_wifi") is False:
                 Dialog(self.window, f"Turn AirDrop on for {minutes} minutes?",
                        "Your Wi-Fi card can do either AirDrop or normal Wi-Fi: the Wi-Fi is "
-                       "off while AirDrop is on, and comes back by itself.",
+                       "off while AirDrop is on, and comes back by itself soon after a "
+                       "transfer or when the time is up.",
                        [("cancel", "Cancel"), ("on", "Turn on")], "on",
                        lambda r: self.start_airdrop(minutes) if r == "on" else None).present()
             else:

@@ -3,8 +3,8 @@
 Quick Share and LocalSend work as on Linux; the tray menu plays the PC's
 audio on AirPlay speakers (win_audio.py) and the window mirrors the screen to
 an Apple TV (win_mirror.py, doubletake's Windows build). AirDrop needs Apple's
-AWDL radio link, which Windows Wi-Fi drivers cannot provide: nekodrop's service
-does that part where it is installed (multidrop.radio, docs/AIRDROP.md).
+AWDL radio link, which Windows' Wi-Fi drivers cannot provide: our own service
+does that part (multidrop_radio, docs/AIRDROP.md).
 
 Built into MultiDrop.exe by GitHub Actions (.github/workflows/build.yml).
 `MultiDrop.exe FILE...` (Explorer's "Send to") hands the files to the running
@@ -35,7 +35,7 @@ from multidrop import daemon, ports, winshell
 from multidrop.config import Config, runtime_dir
 from multidrop.daemon.airdrop import EXTRA_PORTS
 from multidrop.daemon.api import TOKEN_HEADER
-from multidrop.radio import nekodrop
+from multidrop_radio import client as radio_client
 
 APP_NAME = "MultiDrop"
 log = logging.getLogger("multidrop.windows")
@@ -156,7 +156,7 @@ class NetworkAccess:
 
     def status(self) -> dict:
         return {"ok": winshell.firewall_rule_present(
-            airdrop=nekodrop.installed(), tcp=self._used)}
+            airdrop=radio_client.installed(), tcp=self._used)}
 
     def request(self) -> dict:
         self._asked_flag.parent.mkdir(parents=True, exist_ok=True)
