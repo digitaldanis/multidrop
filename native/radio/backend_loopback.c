@@ -41,7 +41,7 @@ typedef int sock;
 enum { AIR_FRAME = 1, AIR_ACK = 2 };
 #define AIR_HEADER 8u               /* kind, channel, rate, number, part (and LAST_PART) */
 #define LAST_PART 0x80u
-#define PART 1200u                  /* on the way to WSL Windows loses many larger ones, always the same */
+#define PART 1400u                  /* on the way to WSL Windows loses many larger ones, always the same */
 
 static uint8_t mac[6], tuned;
 static char problem[160];
@@ -83,6 +83,7 @@ static int start(const struct radio_setup *setup) {
     struct sockaddr_in own, other;
     unsigned mine, theirs;
     char host[16] = "127.0.0.1";
+    int room = 1 << 20;             /* for all that can be on its way, or it is repeated, out of order */
     memcpy(mac, setup->mac, 6);
     tuned = setup->channel;
     pending_count = 0;
@@ -113,6 +114,7 @@ static int start(const struct radio_setup *setup) {
         snprintf(problem, sizeof(problem), "no way to %s", host);
         return RADIO_FAILED;
     }
+    (void)setsockopt(air, SOL_SOCKET, SO_RCVBUF, (const char *)&room, sizeof(room));
 #ifdef _WIN32
     u_long on = 1;
     ioctlsocket(air, FIONBIO, &on);
