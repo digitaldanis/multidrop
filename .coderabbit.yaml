@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Automatic review of every pull request. It comments; people decide.
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: false
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: [".*"]
+  path_filters:
+    - "!pages/vendor/**"
+    - "!**/*_pb2.py"
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        MultiDrop receives files from strangers nearby. Look first for bugs and
+        security problems: file names that leave the download folder, sizes and
+        lengths taken from the other device without a check, commands or programs
+        that a pull request downloads or runs, hidden or encoded payloads, new
+        network addresses, secrets. Skip matters of taste.
+    - path: ".github/**"
+      instructions: >-
+        Say clearly when a workflow gets more permissions, sees secrets in pull
+        requests from forks, or runs an action that is not pinned to a version.
+    - path: "native/**"
+      instructions: >-
+        C code that runs with system rights and parses radio frames from anyone.
+        Check every read and write against the length of its buffer.
