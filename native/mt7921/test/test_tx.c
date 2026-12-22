@@ -167,6 +167,28 @@ TEST(tx_broadcast_awdl_action_12m_txd_as_mt76)
     rig_free(&r);
 }
 
+TEST(tx_power_with_6ghz)
+{
+    struct rig r;
+    struct mt792x_sniffer_cfg cfg;
+    CHECK(rig_init(&r, 0) == 0);
+    fake_be_mt7922(r.f);
+    r.ram[r.ram_len - 36u] = 0x10u;
+    CHECK(rig_postboot(&r) == 0);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.channel = 6;
+    cfg.allow_tx = 1;
+    CHECK(mt792x_sniffer_start(r.dev, &cfg) == 0);
+    CHECK_EQ_U32(r.f->pwr_channels[0], 14);
+    CHECK_EQ_U32(r.f->pwr_channels[1], 48);
+    CHECK_EQ_U32(r.f->pwr_channels[2], 109);
+    CHECK_EQ_U32(r.f->pwr_value[2][37], 28);     /* not the 5 GHz value of the same number */
+    CHECK_EQ_U32(r.f->reg_reads, 2 + 6 + 14);
+    CHECK(rig_check_no_violations(&r) == 0);     /* last_msg on 233 only */
+    mt792x_shutdown(r.dev);
+    rig_free(&r);
+}
+
 static void unicast_case(unsigned variant)
 {
     struct rig r;

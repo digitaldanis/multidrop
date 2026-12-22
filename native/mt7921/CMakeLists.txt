@@ -62,4 +62,8 @@ if(MSVC)
   target_compile_definitions(mt792x_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
+set(MULTIDROP_FIRMWARE "" CACHE PATH "Folder with the MediaTek firmware images")
 add_test(NAME mt792x_tests COMMAND mt792x_tests)
+if(MULTIDROP_FIRMWARE)
+  set_tests_properties(mt792x_tests PROPERTIES ENVIRONMENT "MT792X_FW_DIR=${MULTIDROP_FIRMWARE}")
+endif()

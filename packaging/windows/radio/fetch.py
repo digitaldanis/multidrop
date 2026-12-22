@@ -22,6 +22,7 @@ from pathlib import Path
 
 MT7925 = "3c11e660d3a8f8b35e12809b4b721a722b597148"
 MT7961 = "20231211"
+MT7920 = "20260410"             # the first ones could not be tuned like the others'
 LINUX_FIRMWARE = (
     "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/{ref}/{path}",
     "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/{path}?id={ref}",
@@ -37,6 +38,14 @@ FIRMWARE = [        # ref, path, SHA-256
      "7085fc6ef8cd054e7ec29c9b4a4bf0ce34f43d479f8e7565c867cc5bb420ae5f"),
     (MT7961, "mediatek/WIFI_RAM_CODE_MT7961_1.bin",
      "91f2a24c3238668a6e6d5b6c7ce69c1c1ed0e20238ffe594be95279d0fe8792c"),
+    (MT7961, "mediatek/WIFI_MT7922_patch_mcu_1_1_hdr.bin",
+     "7715c4f39283bc85a3d058d9cc1c587a3a3e490bd354de46c7600da0227418c2"),
+    (MT7961, "mediatek/WIFI_RAM_CODE_MT7922_1.bin",
+     "7d23466438c540586f123b7f2a3d93a9dad2b2495ea60184b11c43f747b84088"),
+    (MT7920, "mediatek/WIFI_MT7961_patch_mcu_1a_2_hdr.bin",
+     "a766c4e39815e554c80ce5b1596095ff283a60db93356679fecd6494f71cee23"),
+    (MT7920, "mediatek/WIFI_RAM_CODE_MT7961_1a.bin",
+     "3edec74ffe341b917e7fa4ddb2b68851411f2416555f10619a5900fa4b141e6c"),
 ]
 WINTUN = ("https://www.wintun.net/builds/wintun-0.14.1.zip",
           "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51")

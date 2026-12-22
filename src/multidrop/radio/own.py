@@ -27,11 +27,13 @@ log = logging.getLogger(__name__)
 SETUP = "MultiDrop-AirDrop-Setup.exe"
 RELEASES = "https://github.com/digitaldanis/multidrop/releases/latest"
 MARGIN = 60             # MultiDrop ends AirDrop itself; the service only if it does not
+OVERTIME = 240          # 60 min + both = the most the service takes (session.SECONDS)
 CANCELLED = 1223        # the user said no to Windows' question
 
 
 class OwnRadio(Radio):
     name = "MultiDrop's AirDrop radio"
+    overtime = OVERTIME
 
     def __init__(self):
         self._connection = None
@@ -65,7 +67,7 @@ class OwnRadio(Radio):
             self._connection = client.reach()
         except OSError as e:
             raise TransferError(f"MultiDrop's AirDrop radio cannot be reached: {e}") from e
-        answer = self._ask({"do": "start", "seconds": seconds + MARGIN,
+        answer = self._ask({"do": "start", "seconds": seconds + OVERTIME + MARGIN,
                             "country": client.country()})
         if not answer.get("ok"):
             raise TransferError(str(answer.get("error") or "the radio did not start"))
@@ -111,7 +113,8 @@ def _probe() -> Probe:
         wifi = cards.other_wifi_card()
         return Probe(say=(f"MultiDrop's AirDrop radio cannot drive the {wifi} in this PC yet. "
                           if wifi else "This PC has no built-in Wi-Fi card that can do AirDrop. ")
-                     + "It works with MediaTek MT7921 and MT7925. iPhones reach this PC with the "
+                     + "It works with MediaTek MT7921, MT7922 and MT7925 (AMD RZ608 and RZ616 "
+                       "are among them). iPhones reach this PC with the "
                        "free LocalSend app.", card=wifi)
     probe = Probe(card=card.name, keeps_wifi=False,
                   details={"chip": card.chip, "driver": f"{card.provider} {card.version}".strip()})

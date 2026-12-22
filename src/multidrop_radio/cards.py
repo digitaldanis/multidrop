@@ -11,7 +11,14 @@ from pathlib import Path
 
 from .session import Card
 
-CHIPS = {"DEV_7961": "mt7921", "DEV_7925": "mt7925"}
+CHIPS = {
+    "DEV_7961": "mt7921",
+    "DEV_0608": "mt7921",       # sold by AMD as RZ608
+    "DEV_7922": "mt7922",
+    "DEV_0616": "mt7922",       # sold by AMD as RZ616
+    "DEV_7920": "mt7920",
+    "DEV_7925": "mt7925",
+}
 VENDOR = "VEN_14C3"
 DRIVER_FILE = "multidrop_card.dll"
 NET_CLASS = r"SYSTEM\CurrentControlSet\Control\Class"

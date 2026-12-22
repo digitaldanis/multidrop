@@ -12,7 +12,7 @@ flip the switch.
 | | Wi-Fi cards | Normal Wi-Fi meanwhile |
 |---|---|---|
 | Linux | about 25: MediaTek MT7925, Intel 9260 to BE200, Realtek RTL88xx … ([list](https://github.com/t4t5/owly#supported-hardware)) | stays on or pauses, depending on the card |
-| Windows 10/11 (64-bit) | MediaTek MT7921 and MT7925, built in | pauses |
+| Windows 10/11 (64-bit) | MediaTek MT7920, MT7921 (AMD RZ608), MT7922 (AMD RZ616) and MT7925, built in | pauses |
 
 No such card? iPhones reach the PC with the free LocalSend app.
 
@@ -24,7 +24,9 @@ No such card? iPhones reach the PC with the free LocalSend app.
   tested on a real Windows in CI: the driver is built, signed, accepted, loaded
   and removed; whole sessions run with a pretended card; and a Windows and
   a Linux send each other files over `awdl0`, both ways. The part that talks to the chip builds on two
-  projects that exchanged files with iPhones, one computer each.
+  projects that exchanged files with iPhones, one computer each, with an MT7921
+  and an MT7925. The MT7922 (RZ616) takes the same commands as the MT7921, with
+  firmware of its own.
   **We have not tried our own build with a real card and an iPhone yet.**
 
 If you do, please [tell us](../../../issues/new/choose) how it went, also when it
@@ -37,8 +39,11 @@ just works.
 version, run `MultiDrop-AirDrop-Setup.exe` from the
 [download page](../../../releases/latest). Windows asks for permission once.
 
-While AirDrop is on, **this PC has no Wi-Fi** (Ethernet keeps working). The
-card then gets its own driver back and Windows connects again. To Windows it is a
+While AirDrop is on, **this PC has no Wi-Fi** (Ethernet keeps working). To keep
+that short, AirDrop turns itself off about 15 seconds after the last transfer, or
+after 10 minutes if nothing comes; a running transfer may finish first
+(`end_after_transfer = 0` under `[airdrop]` in the config keeps it on). The card
+then gets its own driver back and Windows connects again. To Windows it is a
 new card every time. MultiDrop saves and restores your Wi-Fi networks; it does
 not touch a card with settings it could not restore, which are a fixed IP
 address or DNS server, a company network with a user name, and networks set by

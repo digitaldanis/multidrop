@@ -7,10 +7,10 @@ Share files, your screen and audio with devices nearby – Linux and Windows.
 - **AirDrop without other programs** – MultiDrop brings its own radio now, on
   Windows and on Linux. nekodrop is not needed any more, and there is nothing
   to install by hand on Ubuntu and Debian.
-- **AirDrop on Windows (experimental)** – for PCs with a **MediaTek MT7921 or
-  MT7925** Wi-Fi card. Setup offers it when it finds one; later use *Set up* in
+- **AirDrop on Windows (experimental)** – for PCs with a **MediaTek MT7921
+  (AMD RZ608), MT7922 (AMD RZ616) or MT7925** Wi-Fi card. Setup offers it when it finds one; later use *Set up* in
   the window. The PC has no Wi-Fi while AirDrop is on and gets it back
-  afterwards, also after a crash or a power cut. The driver, the service and
+  about 15 seconds after the last transfer, also after a crash or a power cut. The driver, the service and
   transfers are tested on Windows with a pretended card, not yet with a real
   one and an iPhone, so please [tell us](https://github.com/digitaldanis/multidrop/issues/new/choose)
   how it goes. Other cards (Intel, Realtek) are not supported on Windows yet;

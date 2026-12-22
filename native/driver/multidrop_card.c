@@ -20,7 +20,7 @@
 #include <ntstatus.h>
 #include <wdf.h>
 
-/* The register window is 1 MiB (MT7921) or 2 MiB (MT7925); the cards' other
+/* The register window is 1 MiB (MT7921 family) or 2 MiB (MT7925); the cards' other
  * memory resources are a few KiB. */
 #define MIN_BAR_LEN 0x100000u
 

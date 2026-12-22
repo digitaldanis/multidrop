@@ -28,6 +28,10 @@ HKR,,Icon,,"-5"
 
 [Models.NT$ARCH$.10.0...19041]
 %MT7921% = Card, PCI\VEN_14C3&DEV_7961&CC_0280
+%MT7921% = Card, PCI\VEN_14C3&DEV_0608&CC_0280
+%MT7922% = Card, PCI\VEN_14C3&DEV_7922&CC_0280
+%MT7922% = Card, PCI\VEN_14C3&DEV_0616&CC_0280
+%MT7920% = Card, PCI\VEN_14C3&DEV_7920&CC_0280
 %MT7925% = Card, PCI\VEN_14C3&DEV_7925&CC_0280
 
 [SourceDisksNames]
@@ -75,6 +79,8 @@ ServiceBinary      = %13%\multidrop_card.dll
 [Strings]
 Provider  = "MultiDrop"
 ClassName = "MultiDrop radio"
-MT7921    = "MediaTek MT7921 (AirDrop is on, Wi-Fi is off)"
+MT7921    = "MediaTek MT7921 / AMD RZ608 (AirDrop is on, Wi-Fi is off)"
+MT7922    = "MediaTek MT7922 / AMD RZ616 (AirDrop is on, Wi-Fi is off)"
+MT7920    = "MediaTek MT7920 (AirDrop is on, Wi-Fi is off)"
 MT7925    = "MediaTek MT7925 (AirDrop is on, Wi-Fi is off)"
 DiskName  = "MultiDrop"

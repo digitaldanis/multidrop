@@ -37,6 +37,7 @@ if(MULTIDROP_TESTS)
   target_include_directories(backend_mt7921_test PRIVATE ../link ../mt7921/test)
   target_link_libraries(backend_mt7921_test PRIVATE mt792x)
   add_test(NAME backend_mt7921 COMMAND backend_mt7921_test)
+  add_test(NAME backend_mt7922 COMMAND backend_mt7921_test mt7922)
 
   add_executable(backend_mt7925_test test/test_backend.c backend_mt7925.c ../link/radio_link.c log.c ../mt7925/test/fake_chip.c)
   target_compile_definitions(backend_mt7925_test PRIVATE _CRT_SECURE_NO_WARNINGS)

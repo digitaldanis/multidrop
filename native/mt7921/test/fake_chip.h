@@ -206,9 +206,9 @@ struct fake_chip {
     struct { uint16_t token; uint8_t pid, wcid, ack, rem; uint16_t rate, sn; } deferred[FAKE_MAX_DEFER];
     unsigned n_deferred;
     unsigned txfree_sent, txs_sent;
-    unsigned pwr_msgs[2];       /* SET_RATE_TX_POWER messages per band (0 = 2.4, 1 = 5 GHz) */
-    unsigned pwr_channels[2];   /* channel entries per band */
-    int8_t pwr_value[2][256];   /* limit programmed per channel (0 = never) */
+    unsigned pwr_msgs[3];       /* SET_RATE_TX_POWER messages per band (0 = 2.4, 1 = 5, 2 = 6 GHz) */
+    unsigned pwr_channels[3];   /* channel entries per band */
+    int8_t pwr_value[3][256];   /* limit programmed per channel (0 = never) */
     unsigned reg_reads;
     int pwr_pending_read;       /* a SET_RATE_TX_POWER waits for its REG_READ */
 
@@ -221,6 +221,8 @@ struct fake_chip {
  * MEASURED start state: LPCTL 0, MISC 1, GLO_CFG 0x1010b870, remap 0x18451800. */
 void fake_init(struct fake_chip *f, struct mock *m);
 void fake_free(struct fake_chip *f);
+/* After fake_init: an MT7922 (its chip id, 6 GHz in GET_NIC_CAPAB) instead of the MT7921. */
+void fake_be_mt7922(struct fake_chip *f);
 
 /* Bytes the chip "has" for a load address after downloads (NULL if never downloaded). */
 const struct fake_dl *fake_find_dl(const struct fake_chip *f, uint32_t addr);

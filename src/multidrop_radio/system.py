@@ -20,8 +20,11 @@ from .session import Card, Refused
 
 FIRMWARE = {
     "mt7921": ("WIFI_MT7961_patch_mcu_1_2_hdr.bin", "WIFI_RAM_CODE_MT7961_1.bin"),
+    "mt7922": ("WIFI_MT7922_patch_mcu_1_1_hdr.bin", "WIFI_RAM_CODE_MT7922_1.bin"),
+    "mt7920": ("WIFI_MT7961_patch_mcu_1a_2_hdr.bin", "WIFI_RAM_CODE_MT7961_1a.bin"),
     "mt7925": ("WIFI_MT7925_PATCH_MCU_1_1_hdr.bin", "WIFI_RAM_CODE_MT7925_1_1.bin"),
 }
+FAMILY = {"mt7922": "mt7921", "mt7920": "mt7921"}       # same registers, other firmware
 DRIVER = ("driver/multidrop_card.inf", "driver/multidrop_card.cat", f"driver/{cards.DRIVER_FILE}")
 PROGRAMS = ("multidrop-radio.exe", "multidrop-awdl.exe", "wintun.dll")
 TASK = "MultiDrop Wi-Fi watchdog"
@@ -329,7 +332,7 @@ class Windows:
 
     def start_radio(self, card: Card, channel: int, country: str, seconds: int) -> Child:
         patch, ram = (str(self.folder / "firmware" / f) for f in FIRMWARE[card.chip])
-        args = ["serve", "--card", card.chip, "--channel", str(channel), "--patch", patch,
+        args = ["serve", "--card", FAMILY.get(card.chip, card.chip), "--channel", str(channel), "--patch", patch,
                 "--ram", ram, "--max-seconds", str(seconds), "--data-rate", "54"]
         if country != "00":
             args += ["--country", country]

@@ -96,3 +96,34 @@ TEST(real_firmware_metadata)
     free(pb);
     free(rb);
 }
+
+/* The whole bring-up with every pair of real files, on the chip they are for. */
+#include "rig.h"
+TEST(real_firmware_on_its_chip)
+{
+    static const struct { const char *patch, *ram; uint32_t id, bound; } cards[] = {
+        { "WIFI_MT7961_patch_mcu_1_2_hdr.bin", "WIFI_RAM_CODE_MT7961_1.bin", 0x7961u, 0 },
+        { "WIFI_MT7922_patch_mcu_1_1_hdr.bin", "WIFI_RAM_CODE_MT7922_1.bin", 0x7922u, 0 },
+        { "WIFI_MT7961_patch_mcu_1a_2_hdr.bin", "WIFI_RAM_CODE_MT7961_1a.bin", 0x7961u, 0x80u },
+    };
+    const char *dir = getenv("MT792X_FW_DIR");
+    size_t i, pl = 0, rl = 0;
+    if (!dir || !*dir) return;
+    for (i = 0; i < 3; i++) {
+        struct rig r;
+        uint8_t *p = read_file(dir, cards[i].patch, &pl), *q = read_file(dir, cards[i].ram, &rl);
+        if (!p || !q) { free(p); free(q); continue; }
+        CHECK(rig_init_paged(&r) == 0);
+        rig_set_fw(&r, p, pl, q, rl);
+        if (cards[i].id == 0x7922u) fake_be_mt7922(r.f);
+        r.f->hw_bound = cards[i].bound;
+        CHECK(rig_sniff(&r, 44, 0) == 0);
+        CHECK_EQ_U32(r.dev->tune_used, MT792X_TUNE_SNIFFER_CONFIG);
+        CHECK_EQ_U32(r.f->channel, 44);
+        CHECK(rig_check_no_violations(&r) == 0);
+        printf("  %s: %u downloads, FW_START option %u addr 0x%08x, chip 0x%04x, tuned by %d\n", cards[i].ram, r.f->n_dl,
+               r.f->fw_start_option, r.f->fw_start_addr, mt792x_chip_id(r.dev), r.dev->tune_used);
+        mt792x_shutdown(r.dev);
+        rig_free(&r);
+    }
+}

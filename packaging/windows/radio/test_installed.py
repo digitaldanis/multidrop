@@ -31,7 +31,7 @@ DATA = APP / "data"
 SETUP = ROOT / "dist" / "MultiDrop-AirDrop-Setup.exe"
 SETUP_LOG = Path(os.environ["TEMP"]) / "multidrop-radio-setup.log"
 SILENT = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
-HARDWARE = r"PCI\VEN_14C3&DEV_7961&CC_0280"
+HARDWARE = r"PCI\VEN_14C3&DEV_0616&CC_0280"          # an AMD RZ616
 INF = Path(os.environ["SystemRoot"]) / "INF"
 
 

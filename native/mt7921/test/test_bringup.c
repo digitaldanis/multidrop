@@ -54,6 +54,57 @@ TEST(stage_ownership)
     rig_free(&r);
 }
 
+/* The RAM file's last 36 bytes start with the chip it is for. */
+static void ram_for_mt7922(struct rig *r) { r->ram[r->ram_len - 36u] = 0x10u; }
+
+TEST(chip_mt7922)
+{
+    struct rig r;
+    CHECK(rig_init(&r, 0) == 0);
+    fake_be_mt7922(r.f);
+    ram_for_mt7922(&r);
+    CHECK(rig_sniff(&r, 44, 0) == 0);
+    CHECK_EQ_U32(mt792x_chip_id(r.dev), MT792X_CHIP_MT7922);
+    CHECK_EQ_U32(mt792x_hw_rev(r.dev), 0x79220010u);
+    CHECK(mt792x_nic_caps(r.dev)->has_6ghz);
+    CHECK_EQ_U32(r.f->channel, 44);
+    CHECK(rig_check_no_violations(&r) == 0);
+    CHECK_EQ_U32(r.m.log_errors, 0);
+    mt792x_shutdown(r.dev);
+    rig_free(&r);
+}
+
+TEST(chip_mt7920)
+{
+    struct rig r;
+    CHECK(rig_init(&r, 0) == 0);
+    r.f->hw_bound = 0x80u;
+    CHECK(rig_postboot(&r) == 0);
+    CHECK_EQ_U32(mt792x_chip_id(r.dev), MT792X_CHIP_MT7920);
+    CHECK_EQ_U32(mt792x_hw_rev(r.dev), 0x79200010u);
+    CHECK(rig_check_no_violations(&r) == 0);
+    mt792x_shutdown(r.dev);
+    rig_free(&r);
+}
+
+TEST(firmware_of_the_other_chip)
+{
+    int card;
+    for (card = 0; card < 2; card++) {
+        struct rig r;
+        CHECK(rig_init(&r, 0) == 0);
+        if (card) fake_be_mt7922(r.f);
+        else ram_for_mt7922(&r);
+        CHECK(rig_postboot(&r) == MT792X_E_FW_CHIP);
+        CHECK(mt792x_failed_step(r.dev) == 3);
+        CHECK_EQ_U32(r.f->wfsys_resets, 0);
+        CHECK_EQ_U32(r.f->n_enabling, 0);
+        CHECK(rig_check_no_violations(&r) == 0);
+        mt792x_shutdown(r.dev);
+        rig_free(&r);
+    }
+}
+
 TEST(stage_reset)
 {
     struct rig r;

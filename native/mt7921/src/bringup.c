@@ -139,17 +139,20 @@ static int chip_id(struct mt792x *dev)
     if (err) return fail(dev, 3, err, t0);
 
     dev->chip_id = id & 0xffffu; /* mt76 stores it in a u16 */
+    if (dev->chip_id == MT792X_CHIP_MT7921 && (bound & MT_HW_BOUND_MT7920)) dev->chip_id = MT792X_CHIP_MT7920;
     dev->hw_bound = bound;
     dev->hw_rev = (dev->chip_id << 16) | (rev & 0xffu);
     mt_logf(dev, MT_LOG_INFO, "S3 chip: HW_CHIPID 0x%08x HW_BOUND 0x%08x HW_REV 0x%08x -> rev 0x%08x",
             id, bound, rev, dev->hw_rev);
-    if (dev->chip_id != MT792X_CHIP_ID) {
-        mt_logf(dev, MT_LOG_ERROR, "S3 chip id 0x%04x is not 0x%04x", dev->chip_id, MT792X_CHIP_ID);
+    if (dev->chip_id != MT792X_CHIP_MT7921 && dev->chip_id != MT792X_CHIP_MT7922 && dev->chip_id != MT792X_CHIP_MT7920) {
+        mt_logf(dev, MT_LOG_ERROR, "S3 chip id 0x%04x is not one we know", dev->chip_id);
         return fail(dev, 3, MT792X_E_CHIP_ID, t0);
     }
-    if (bound & MT_HW_BOUND_MT7920) {
-        mt_logf(dev, MT_LOG_ERROR, "S3 HW_BOUND bit 7 set: this is an MT7920, not supported");
-        return fail(dev, 3, MT792X_E_CHIP_ID, t0);
+    /* Before anything is reset: the wrong firmware file would only show as a timeout much later. The
+     * files for MT7921 and MT7920 carry the same byte. */
+    if (dev->ram.n_regions && (dev->ram.chip_id == MT792X_FW_CHIP_MT7922) != (dev->chip_id == MT792X_CHIP_MT7922)) {
+        mt_logf(dev, MT_LOG_ERROR, "S3 RAM file for chip 0x%02x does not fit chip 0x%04x", dev->ram.chip_id, dev->chip_id);
+        return fail(dev, 3, MT792X_E_FW_CHIP, t0);
     }
     if ((rev & 0xffu) != EXPECTED_HW_REV_LO) {
         mt_logf(dev, MT_LOG_WARN, "S3 HW_REV low byte 0x%02x differs from the measured 0x%02x", rev & 0xffu,
@@ -963,6 +966,7 @@ const char *mt792x_strerror(int err)
     case MT792X_E_TX_DENIED: return "TX not allowed (not enabled, or channel outside the allow-list)";
     case MT792X_E_TX_BUSY: return "no free TX slot";
     case MT792X_E_TX_FRAME: return "TX frame rejected";
+    case MT792X_E_FW_CHIP: return "firmware for another chip";
     case MT792X_E_STA: return "station table full or unknown station";
     default: return "unknown error";
     }

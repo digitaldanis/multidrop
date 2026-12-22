@@ -104,6 +104,7 @@ struct mt792x_ram_info {
 
 #define MT792X_FW_TAG_FEATURE   4u      /* mt792x.h:25 */
 #define MT792X_FW_CAP_NAN       0x20u   /* BIT(5), mt792x.h:26 */
+#define MT792X_FW_CHIP_MT7922  0x10u   /* mt792x_ram_info.chip_id of WIFI_RAM_CODE_MT7922_1.bin (MT7961_1, _1a: 0x0d) */
 #define MT792X_FW_CAP_CNM       0x80u   /* BIT(7), mt792x.h:27: firmware has the channel manager (real chanctx ops) */
 
 /* Parse and validate. Return 0 or a negative MT792X_E_FW_* code (see mt792x.h). */

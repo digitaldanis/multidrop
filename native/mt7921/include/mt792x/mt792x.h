@@ -6,6 +6,9 @@
  * interrupt-less host, following docs/MT7921-BRINGUP.md (steps S0-S23, which
  * mirror Linux mt76: openwrt/mt76 @ 0936617, BSD-3-Clause-Clear).
  *
+ * MT7922 (AMD RZ616) and MT7920 run through the same code with their own firmware; so far only on
+ * the pretended chip in test/, not on a real card.
+ *
  * Typical use:
  *
  *     static struct mt792x dev;                // ~6 KiB, caller-owned
@@ -34,7 +37,11 @@ extern "C" {
 /** Returns the library version as a static string, e.g. "0.1.0". */
 const char *mt792x_version(void);
 
-#define MT792X_CHIP_ID 0x7961u
+/* mt792x_chip_id(): the chips this library drives. They share registers, rings and commands (mt76:
+ * is_connac2 without MT7902, which has another ring layout) and differ in their firmware files. */
+#define MT792X_CHIP_MT7921 0x7961u /* also AMD RZ608 */
+#define MT792X_CHIP_MT7922 0x7922u /* also AMD RZ616 */
+#define MT792X_CHIP_MT7920 0x7920u /* reports 0x7961; told apart by HW_BOUND bit 7 (mt7921/pci.c) */
 
 /* How far mt792x_bringup goes; for gated hardware tests. */
 enum mt792x_stage {
@@ -92,7 +99,8 @@ enum mt792x_error {
     MT792X_E_TX_DENIED = -45,     /* TX not enabled (cfg.allow_tx), sniffer not started, or channel not allowed */
     MT792X_E_TX_BUSY = -46,       /* no free TX slot / completion record space (poll, then try again) */
     MT792X_E_TX_FRAME = -47,      /* frame rejected by validation (length, type, address, flags) */
-    MT792X_E_STA = -48            /* station table full, or not a known station (ADR-0007) */
+    MT792X_E_STA = -48,           /* station table full, or not a known station (ADR-0007) */
+    MT792X_E_FW_CHIP = -49        /* S3: the RAM file is for another chip */
 };
 
 /* How the radio is tuned (spec 11.6). AUTO follows mt76: firmware with the CNM feature bit in the

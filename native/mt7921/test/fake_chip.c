@@ -493,6 +493,13 @@ static const uint8_t default_nic_reply[] = {
     0x18, 0, 0, 0, 1, 0, 0, 0, 0,                                 /* 6G: none */
 };
 
+static const uint8_t mt7922_nic_reply[] = {
+    3, 0, 0, 0,
+    7, 0, 0, 0, 6, 0, 0, 0, 0x02, 0x11, 0x22, 0x33, 0x44, 0x55,
+    8, 0, 0, 0, 12, 0, 0, 0, 1, 1, 1, 3, 2, 0, 1, 1, 1, 1, 3, 1,  /* PHY: max_bw 3 (160 MHz) */
+    0x18, 0, 0, 0, 1, 0, 0, 0, 1,                                 /* 6G: yes */
+};
+
 static void pb_reply(struct fake_chip *f, uint32_t key, uint8_t seq, const uint8_t *payload, uint32_t plen,
                      uint32_t delay_us)
 {
@@ -626,6 +633,8 @@ static void postboot_command(struct fake_chip *f, unsigned fmt, uint8_t id, uint
             static const uint8_t l5[48] = { 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 100, 102, 104,
                                             106, 108, 110, 112, 114, 116, 118, 120, 122, 124, 126, 128, 132, 134, 136,
                                             138, 140, 142, 144, 149, 151, 153, 155, 157, 159, 161, 165, 169, 173, 177 };
+            uint8_t l6[128];
+            int last = f->nic_reply == mt7922_nic_reply ? 233 : 177;
             uint32_t n, j, k, nlist;
             int b;
             const uint8_t *list;
@@ -634,19 +643,21 @@ static void postboot_command(struct fake_chip *f, unsigned fmt, uint8_t id, uint
                 return;
             }
             n = pl[4];
-            b = pl[5] == 1 ? 0 : pl[5] == 2 ? 1 : -1;
+            b = pl[5] >= 1 && pl[5] <= 3 ? pl[5] - 1 : -1;
+            for (j = 1, nlist = 0; j <= 233; j += 2) /* 6 GHz: every odd number, 31 + 32 n and 231 left out */
+                if (j % 32 != 31 && j != 231) l6[nlist++] = (uint8_t)j;
             if (b < 0 || n == 0 || n > 8 || plen != 44u + n * 162u || !all_zero(pl, 4) || pl[6] > 1 || pl[7] ||
                 pl[8] != '0' || pl[9] != '0' || pl[10] || pl[11] || !all_zero(pl + 12, 32)) {
                 violation(f, "SET_RATE_TX_POWER header (%u bytes, n %u, band %u)", plen, n, pl[5]);
                 return;
             }
             if (f->pwr_pending_read) violation(f, "SET_RATE_TX_POWER without a REG_READ after the previous one");
-            list = b ? l5 : l2;
-            nlist = b ? 48u : 14u;
+            list = b == 2 ? l6 : b ? l5 : l2;
+            nlist = b == 2 ? nlist : b ? 48u : 14u;
             for (j = 0; j < n; j++) {
                 const uint8_t *e = pl + 44 + j * 162u;
                 uint32_t pos = f->pwr_channels[b] + j;
-                int cap = b == 0 ? 40 : (e[0] >= 36 && e[0] <= 48) ? 46 : 28;
+                int cap = b == 0 ? 40 : (b == 1 && e[0] >= 36 && e[0] <= 48) ? 46 : 28;
                 int8_t v = (int8_t)e[1 + 4];
                 if (pos >= nlist || e[0] != list[pos]) violation(f, "SET_RATE_TX_POWER channel %u at position %u", e[0], pos);
                 if (v <= 0 || v > cap) violation(f, "SET_RATE_TX_POWER channel %u: limit %d above the PL value %d", e[0], v, cap);
@@ -658,7 +669,7 @@ static void postboot_command(struct fake_chip *f, unsigned fmt, uint8_t id, uint
                     }
                 }
                 f->pwr_value[b][e[0]] = v;
-                if (j + 1 == n && pl[6] != (list[pos] == 177 ? 1 : 0)) violation(f, "SET_RATE_TX_POWER last_msg %u", pl[6]);
+                if (j + 1 == n && pl[6] != (list[pos] == last ? 1 : 0)) violation(f, "SET_RATE_TX_POWER last_msg %u", pl[6]);
             }
             f->pwr_channels[b] += n;
             f->pwr_msgs[b]++;
@@ -1269,7 +1280,7 @@ static void on_read(void *user, uint32_t off, uint32_t *value)
     } else if (off >= L1_WIN && off < L1_WIN + 0x10000u) {
         uint32_t logical = l1_logical(f, off);
         *value = l1_read(f, logical);
-        if ((logical == L1_CHIPID && f->chip_id != 0x7961u) || (logical == L1_BOUND && (f->hw_bound & 0x80u)) ||
+        if ((logical == L1_CHIPID && f->chip_id != 0x7961u && f->chip_id != 0x7922u) ||
             (logical == L1_WFSYS && f->wfsys_never_done && f->wfsys_resets) ||
             (logical == L1_TOP_LPCR && f->drv_own2_never))
             mark_fault(f);
@@ -1417,6 +1428,13 @@ void fake_init(struct fake_chip *f, struct mock *m)
     m->on_read = on_read;
     m->on_write = on_write;
     m->hook_user = f;
+}
+
+void fake_be_mt7922(struct fake_chip *f)
+{
+    f->chip_id = 0x7922u;
+    f->nic_reply = mt7922_nic_reply;
+    f->nic_reply_len = (uint32_t)sizeof(mt7922_nic_reply);
 }
 
 void fake_free(struct fake_chip *f)

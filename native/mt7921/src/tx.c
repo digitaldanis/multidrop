@@ -523,6 +523,14 @@ static const uint8_t pwr_ch_2g[14] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
 static const uint8_t pwr_ch_5g[48] = { 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 100,
                                        102, 104, 106, 108, 110, 112, 114, 116, 118, 120, 122, 124, 126, 128, 132, 134,
                                        136, 138, 140, 142, 144, 149, 151, 153, 155, 157, 159, 161, 165, 169, 173, 177 };
+/* We never tune to 6 GHz, but the firmware is told the table's end (last_msg) on the last channel of
+ * the highest band the chip has. */
+static const uint8_t pwr_ch_6g[109] = {
+    1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61,
+    65, 67, 69, 71, 73, 75, 77, 79, 81, 83, 85, 87, 89, 91, 93, 97, 99, 101, 103, 105, 107, 109, 111, 113, 115, 117,
+    119, 121, 123, 125, 129, 131, 133, 135, 137, 139, 141, 143, 145, 147, 149, 151, 153, 155, 157, 161, 163, 165, 167,
+    169, 171, 173, 175, 177, 179, 181, 183, 185, 187, 189, 193, 195, 197, 199, 201, 203, 205, 207, 209, 211, 213, 215,
+    217, 219, 221, 225, 227, 229, 233 };
 
 /* Limit in 0.5 dB for one channel: what mt76 programs for regulatory domain PL (wireless-regdb db.txt:
  * 2400-2483.5 MHz 100 mW = 20 dBm, 5150-5250 MHz 200 mW = 23 dBm -> 2 * max_reg_power = 40 / 46).
@@ -532,7 +540,7 @@ static int8_t pwr_limit(const struct mt792x *dev, uint8_t band, uint8_t ch)
 {
     int v;
     if (band == MT792X_BAND_2GHZ) v = 40;
-    else if (ch >= 36 && ch <= 48) v = 46;
+    else if (band == MT792X_BAND_5GHZ && ch >= 36 && ch <= 48) v = 46;
     else v = 28;
     if (dev->opt.tx_power_max_half_db && dev->opt.tx_power_max_half_db < v) v = dev->opt.tx_power_max_half_db;
     return (int8_t)v;
@@ -560,9 +568,10 @@ static void build_sku(uint8_t *sku, uint8_t band, int8_t v)
 static int power_band(struct mt792x *dev, uint8_t band)
 {
     uint8_t msg[MT_TX_POWER_TLV_LEN + MT_TX_POWER_BATCH * (1u + MT_SKU_POWER_LIMIT)];
-    const uint8_t *list = band == MT792X_BAND_2GHZ ? pwr_ch_2g : pwr_ch_5g;
-    uint32_t n = band == MT792X_BAND_2GHZ ? (uint32_t)sizeof(pwr_ch_2g) : (uint32_t)sizeof(pwr_ch_5g);
-    uint8_t last_ch = dev->nic.has_5ghz ? 177u : 14u;  /* has_6ghz is never set for MT7921 here */
+    const uint8_t *list = band == MT792X_BAND_2GHZ ? pwr_ch_2g : band == MT792X_BAND_6GHZ ? pwr_ch_6g : pwr_ch_5g;
+    uint32_t n = band == MT792X_BAND_2GHZ ? (uint32_t)sizeof(pwr_ch_2g)
+               : band == MT792X_BAND_6GHZ ? (uint32_t)sizeof(pwr_ch_6g) : (uint32_t)sizeof(pwr_ch_5g);
+    uint8_t last_ch = dev->nic.has_6ghz ? 233u : dev->nic.has_5ghz ? 177u : 14u;
     uint32_t idx = 0, b, batches = (n + MT_TX_POWER_BATCH - 1u) / MT_TX_POWER_BATCH;
     int err;
 
@@ -570,10 +579,10 @@ static int power_band(struct mt792x *dev, uint8_t band)
         uint32_t num = (b == batches - 1u) ? n - b * MT_TX_POWER_BATCH : MT_TX_POWER_BATCH, j, len;
         uint8_t req_rr[8];
         mt_memset(msg, 0, MT_TX_POWER_TLV_LEN);
-        /* struct mt76_connac_tx_power_limit_tlv: ver 0, pad0, le16 len 0, n_chan, band (1 = 2.4, 2 = 5 GHz),
+        /* struct mt76_connac_tx_power_limit_tlv: ver 0, pad0, le16 len 0, n_chan, band (1 = 2.4, 2 = 5, 3 = 6 GHz),
          * last_msg, pad1, alpha2[4] (dev->alpha2 "00": the library's world domain, spec 11.5), pad2[32] */
         msg[4] = (uint8_t)num;
-        msg[5] = band == MT792X_BAND_2GHZ ? 1u : 2u;
+        msg[5] = band == MT792X_BAND_2GHZ ? 1u : band == MT792X_BAND_6GHZ ? 3u : 2u;
         msg[8] = '0';
         msg[9] = '0';
         for (j = 0; j < num; j++, idx++) {
@@ -607,5 +616,6 @@ int mt_tx_power_setup(struct mt792x *dev)
             pwr_limit(dev, MT792X_BAND_2GHZ, 1), pwr_limit(dev, MT792X_BAND_5GHZ, 36), pwr_limit(dev, MT792X_BAND_5GHZ, 149));
     if (dev->nic.has_2ghz) err = power_band(dev, MT792X_BAND_2GHZ);
     if (!err && dev->nic.has_5ghz) err = power_band(dev, MT792X_BAND_5GHZ);
+    if (!err && dev->nic.has_6ghz) err = power_band(dev, MT792X_BAND_6GHZ);
     return err;
 }

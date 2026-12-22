@@ -25,6 +25,7 @@ POLL = 0.5
 SHUTDOWN_GRACE = 3.0
 VENDOR_TIMEOUT = 40.0
 RECONNECT_TIMEOUT = 25.0
+RECONNECT_AGAIN = 10.0          # longer than joining takes, or we would interrupt it
 RETRY = 300                     # when the card did not come back
 NOT_ALLOWED = 3                 # the radio's exit code: no sending on this channel here
 
@@ -40,7 +41,7 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Card:
     id: str                     # device instance
-    chip: str                   # mt7921 or mt7925
+    chip: str                   # one of cards.CHIPS
     name: str = ""
     provider: str = ""          # of the driver that is on it now
     inf: str = ""
@@ -103,7 +104,7 @@ class System(Protocol):
 def pick_channel(chip: str, country: str) -> int:
     if country not in CHANNEL_149:
         return 44
-    return 149 if chip == "mt7925" else 6       # the MT7921 radio stays below channel 48
+    return 149 if chip == "mt7925" else 6       # the MT7921 family stays below channel 48
 
 
 def give_back(system: System) -> bool:
@@ -155,12 +156,12 @@ def _wait_for_vendor(system: System) -> Card | None:
 
 def _reconnect(system: System, card: Card) -> None:
     end = system.now() + RECONNECT_TIMEOUT
-    nudged = False
     system.sleep(1)
+    ask = system.now()
     while not system.connected(card) and system.now() < end:
-        if not nudged:
+        if system.now() >= ask:         # the first time its scan may not have the network yet
             system.reconnect(card)
-            nudged = True
+            ask = system.now() + RECONNECT_AGAIN
         system.sleep(POLL)
     system.log("Wi-Fi is connected" if system.connected(card) else "Wi-Fi is on but not connected yet")
 

@@ -73,7 +73,7 @@ Filename: "{app}\MultiDrop.exe"; Description: "Start MultiDrop"; Flags: nowait p
 Type: files; Name: "{usersendto}\MultiDrop.lnk"
 
 [Code]
-{ A MediaTek MT7921 or MT7925, as in src/multidrop_radio/cards.py. }
+{ A MediaTek card, as in src/multidrop_radio/cards.py. }
 function HasRadioCard(): Boolean;
 var
   Names: TArrayOfString;
@@ -82,8 +82,8 @@ begin
   Result := False;
   if RegGetSubkeyNames(HKLM, 'SYSTEM\CurrentControlSet\Enum\PCI', Names) then
     for I := 0 to GetArrayLength(Names) - 1 do
-      if (Pos('VEN_14C3&DEV_7961', Uppercase(Names[I])) = 1) or
-         (Pos('VEN_14C3&DEV_7925', Uppercase(Names[I])) = 1) then
+      if (Pos('VEN_14C3&DEV_', Uppercase(Names[I])) = 1) and
+         (Pos('|' + Copy(Uppercase(Names[I]), 14, 4) + '|', '|7961|0608|7922|0616|7920|7925|') > 0) then
         Result := True;
 end;
 

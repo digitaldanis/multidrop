@@ -23,6 +23,7 @@ static const struct radio_backend *const backends[] = {&backend_mt7921, &backend
 
 static const char usage[] =
     "multidrop-radio serve --card <mt7921|mt7925|loopback> --channel <n> [options]\n"
+    "                                mt7921 is also for MT7922 and MT7920, with their firmware\n"
     "  --patch <file> --ram <file>   the card's firmware (not for loopback)\n"
     "  --country <XX>                whose radio rules apply (default: the strictest)\n"
     "  --mac <aa:bb:cc:dd:ee:ff>     address on the air (default: a random one)\n"

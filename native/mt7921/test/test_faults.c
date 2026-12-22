@@ -18,8 +18,7 @@ struct fault_case {
 
 static void k_fw_own(struct rig *r) { r->f->fw_own_never = 1; }
 static void k_drv_own(struct rig *r) { r->f->drv_own_never = 1; }
-static void k_chip(struct rig *r) { r->f->chip_id = 0x7922u; }
-static void k_bound(struct rig *r) { r->f->hw_bound = 0x80u; }
+static void k_chip(struct rig *r) { r->f->chip_id = 0x7902u; }   /* same family, other rings */
 static void k_wfsys(struct rig *r) { r->f->wfsys_never_done = 1; }
 static void k_busy(struct rig *r) { r->f->dma_busy_stuck = 1; }
 static void k_drv_own2(struct rig *r) { r->f->drv_own2_never = 1; }
@@ -42,7 +41,6 @@ static const struct fault_case cases[] = {
     { "fw-own never", k_fw_own, MT792X_E_FW_OWN, 1, 0 },
     { "drv-own never", k_drv_own, MT792X_E_DRV_OWN, 2, 0 },
     { "wrong chip id", k_chip, MT792X_E_CHIP_ID, 3, 0 },
-    { "MT7920 bound bit", k_bound, MT792X_E_CHIP_ID, 3, 0 },
     { "WFSYS INIT_DONE never", k_wfsys, MT792X_E_WFSYS_RESET, 4, 0 },
     { "DMA busy stuck", k_busy, MT792X_E_DMA_BUSY, 7, 0 },
     { "driver own 2 never", k_drv_own2, MT792X_E_DRV_OWN2, 12, 0 },

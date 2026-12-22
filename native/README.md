@@ -20,7 +20,7 @@ the package `multidrop-radio` does this through the kernel's own drivers, see
 | Folder | What | Runs as |
 |---|---|---|
 | `driver/` | lets one program with system rights use the card's registers and stops the card when that program goes away | UMDF 2 driver |
-| `mt7921/`, `mt7925/` | what the two chips want to hear; no operating system in there | part of `multidrop-radio` |
+| `mt7921/`, `mt7925/` | what the chips want to hear (`mt7921/` also drives MT7920 and MT7922); no operating system in there | part of `multidrop-radio` |
 | `radio/` | memory for the card, the chips behind one interface (`backend.h`), the server for the frames | `multidrop-radio` |
 | `link/` | the protocol between the two programs | both |
 | `awdl/` | Apple's protocol: OWL's core with our input and output | `multidrop-awdl` |

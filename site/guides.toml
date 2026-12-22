@@ -43,7 +43,7 @@ description = "AirDrop on Windows with a MediaTek Wi-Fi card (experimental), or 
 h1 = "AirDrop for Windows: what you need"
 lead = "With the right Wi-Fi card a Windows PC can show up in the iPhone's AirDrop list (experimental). Without one, files still move between iPhone and PC in a few seconds, wirelessly and without a cloud account."
 sections = [
-  ["AirDrop with your own Wi-Fi card", "AirDrop needs Apple Wireless Direct Link (AWDL), which Windows' own Wi-Fi drivers can't do. MultiDrop brings its own small driver and radio for it, for PCs with a **MediaTek MT7921 or MT7925** card. Setup offers it when it finds one, and the PC has no Wi-Fi while AirDrop is on. This is new in 0.4 and experimental: we have tested it on Windows with a pretended card, not yet with a real one and an iPhone."],
+  ["AirDrop with your own Wi-Fi card", "AirDrop needs Apple Wireless Direct Link (AWDL), which Windows' own Wi-Fi drivers can't do. MultiDrop brings its own small driver and radio for it, for PCs with a **MediaTek MT7921, MT7922 (AMD RZ616) or MT7925** card. Setup offers it when it finds one, and the PC has no Wi-Fi while AirDrop is on. This is new in 0.4 and experimental: we have tested it on Windows with a pretended card, not yet with a real one and an iPhone."],
   ["No such card?", "**iPhone → PC:** install the free LocalSend app on the iPhone and pick your PC, it shows up automatically. **PC → iPhone:** pick the iPhone in MultiDrop; LocalSend on the iPhone receives the files."],
   ["And Android?", "Android and Samsung phones send to the same MultiDrop on Windows through their built-in Quick Share menu, no app needed."],
 ]

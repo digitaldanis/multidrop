@@ -30,8 +30,11 @@ static uint32_t mpdu(uint8_t *f, const uint8_t *to, const uint8_t *from, uint32_
 #define RADIO backend_mt7921
 static struct rig rig;
 static int set_up(struct radio_setup *s, const char *firmware) {
-    (void)firmware;
     if (rig_init_paged(&rig) != 0) return -1;
+    if (firmware && strcmp(firmware, "mt7922") == 0) {
+        fake_be_mt7922(rig.f);
+        rig.ram[rig.ram_len - 36u] = 0x10; /* the chip the file is for */
+    }
     s->hal = mock_hal(&rig.m);
     s->patch = rig.patch; s->patch_len = rig.patch_len;
     s->ram = rig.ram; s->ram_len = rig.ram_len;

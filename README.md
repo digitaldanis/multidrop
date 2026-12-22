@@ -52,7 +52,8 @@ matter which phone is in front of you: send a file, it arrives.
 | **AirPlay screen mirroring** | ✅³ | ✅ | Apple TV, Mac, AirPlay TVs (Samsung, LG, Roku …) |
 | **AirPlay audio** | ✅⁴ | ✅ | Apple TV, HomePod, Sonos, AirPlay speakers |
 
-<sub>¹ new and experimental: with a MediaTek MT7921 or MT7925 Wi-Fi card, see
+<sub>¹ new and experimental: with a MediaTek MT7921, MT7922 (AMD RZ616) or
+MT7925 Wi-Fi card, see
 [AirDrop](docs/AIRDROP.md). Without one, iPhones use the free LocalSend app.
 ² needs a supported Wi-Fi card, see [AirDrop](docs/AIRDROP.md).
 ³ with MultiDrop-Setup.exe; the portable MultiDrop.exe has no mirroring.
@@ -139,8 +140,9 @@ do. MultiDrop brings its own radio for it, with nothing else to install. Flip th
 when the time is up the Wi-Fi card goes back to normal.
 
 - **Linux:** about 25 Wi-Fi cards from Intel, MediaTek and Realtek.
-- **Windows:** MediaTek MT7921 and MT7925 for now; the PC has no Wi-Fi while
-  AirDrop is on. New in 0.4 and experimental: tested on Windows with a pretended
+- **Windows:** MediaTek MT7921 (also sold as AMD RZ608), MT7922 (AMD RZ616) and
+  MT7925 for now; the PC has no Wi-Fi while AirDrop is on, and gets it back by
+  itself shortly after a transfer. New in 0.4 and experimental: tested on Windows with a pretended
   card, not yet with a real one and an iPhone. Got such a card? Your
   [report](../../issues/new/choose) helps a lot.
 
@@ -152,7 +154,7 @@ on your PC and how to get rid of it: [docs/AIRDROP.md](docs/AIRDROP.md).
 <details>
 <summary><b>Is there AirDrop for Windows?</b></summary>
 
-Yes, if the PC has a MediaTek MT7921 or MT7925 Wi-Fi card: MultiDrop brings the
+Yes, if the PC has a MediaTek MT7921, MT7922 (AMD RZ616) or MT7925 Wi-Fi card: MultiDrop brings the
 driver and the radio for it, you flip the AirDrop switch – see
 [AirDrop](docs/AIRDROP.md). It is new and experimental, so please report how it
 goes. Without such a card iPhones send to and

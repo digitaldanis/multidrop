@@ -206,7 +206,7 @@ source of MultiDrop is in this repository.
 - [Wintun](https://www.wintun.net/) 0.14.1 by WireGuard LLC: the signed
   `wintun.dll`, unchanged, under its Prebuilt Binaries License (installed as
   `licenses\wintun.txt`).
-- Firmware for MediaTek MT7921 and MT7925, unchanged from
+- Firmware for MediaTek MT7920, MT7921, MT7922 and MT7925, unchanged from
   [linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware), Copyright
   MediaTek Inc., under the licence installed next to it (`LICENCE.mediatek`).
 
