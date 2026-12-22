@@ -3,6 +3,7 @@
 import asyncio
 import ctypes
 import errno
+import os
 import socket
 import subprocess
 import sys
@@ -173,3 +174,22 @@ async def test_real_windows_reservation(make_config):
     finally:
         for kind in tokens:
             getattr(api, f"DeletePersistent{kind}PortReservation")(first, count)
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not os.environ.get("CI"),
+                    reason="changes the Windows Firewall")
+def test_real_firewall_rule_is_read_back():
+    from multidrop import windows, winshell
+    from multidrop.config import Config
+    try:
+        assert windows.NetworkAccess(Config()).allow() == 0
+        assert winshell.firewall_rule_present(airdrop=True)
+        for used in ([53317, 53318], [43317, 43318], [53317, 43318]):
+            assert windows.NetworkAccess(Config(), used=used).status() == {"ok": True}
+        assert not winshell.firewall_rule_present(tcp=[53317, 43316])
+        assert winshell.allow_network([53317, 53318], [5353]) == 0      # as 0.3.0 left it
+        assert windows.NetworkAccess(Config(), used=[53317, 53318]).status()["ok"]
+        assert not windows.NetworkAccess(Config(), used=[43317, 43318]).status()["ok"]
+    finally:
+        for name in (winshell.FIREWALL_RULE, winshell.LINK_LOCAL_RULE):
+            winshell._run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={name}"])

@@ -23,7 +23,7 @@ jobs:
       - run: pip install -e ".[test]" ruff
       - name: Lint (ruff)
         run: ruff check src tests tools
-      - run: pytest -q
+      - run: pytest -q -rs
 
   test-windows:
     runs-on: windows-latest
@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[test]"
-      - run: pytest -q
+      - run: pytest -q -rs
 
   mirror-windows:
     # AirPlay screen mirroring engine for the installer: doubletake with
