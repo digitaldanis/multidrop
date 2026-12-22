@@ -44,6 +44,7 @@ class AirDropControl:
         self.error = ""                 # why it is off again
         self.note = ""                  # something to know while on
         self.until = 0.0
+        self._transferred = 0.0         # when the last transfer was finished
         self.radio: radios.Radio | None = None
         self._pin = None
         self._address = ""              # where the backend listens
@@ -130,7 +131,7 @@ class AirDropControl:
     async def look(self) -> None:
         """One step of the loop: end what is over, follow the interface."""
         if self.state == "on":
-            if time.time() >= self.until:
+            if self._over():
                 await self.turn_off()
             elif not await self.radio.alive():
                 await self.turn_off(self.radio.ended or "AirDrop ended: the Wi-Fi radio stopped")
@@ -144,10 +145,33 @@ class AirDropControl:
                 if self.state == "off":
                     await self._attach(self.config)
 
+    def transferred(self) -> None:
+        """A transfer over AirDrop is complete, in either direction."""
+        self._transferred = time.monotonic()
+
+    def _busy(self) -> bool:
+        """Would turning AirDrop off now cut something short?"""
+        daemon = self.daemon
+        server = getattr(daemon.backends.get("airdrop"), "server", None)
+        return bool(server and server.busy) \
+            or any(p.protocol == "airdrop" for p in daemon.offers.values()) \
+            or any(j["protocol"] == "airdrop" and j["state"] == "running"
+                   for j in daemon.jobs.values())
+
+    def _over(self) -> bool:
+        """The time is up (a running transfer may still finish), or what
+        AirDrop was turned on for is done and the Wi-Fi is waiting."""
+        late = time.time() - self.until
+        if late >= 0:
+            return late >= self.radio.overtime or not self._busy()
+        wait = self.config.airdrop.end_after_transfer
+        return bool(wait > 0 and self._transferred and self._probe.keeps_wifi is False
+                    and time.monotonic() - self._transferred >= wait and not self._busy())
+
     # -- radio ------------------------------------------------------------
 
     async def _start(self, minutes: int) -> None:
-        self._attach_error = ""
+        self._attach_error, self._transferred = "", 0.0
         radio, probe = await radios.choose(self.candidates)
         if radio is not None and probe.wrong_channel and self.config.airdrop.switch_channel:
             self._pin = self._new_pin()
@@ -239,7 +263,7 @@ class AirDropControl:
             backend = AirDropBackend(attempt)
             try:
                 await backend.start(self.daemon._offer_handler("airdrop"),
-                                    self.daemon._event_handler("airdrop"))
+                                    self._on_event)
                 if port != first:
                     self.note = ("Another program on this PC receives AirDrop too, so iPhones "
                                  "list this PC twice. Turn receiving off there to see it once.")
@@ -250,6 +274,11 @@ class AirDropControl:
                 if not taken or port == first + EXTRA_PORTS:
                     raise
         raise AssertionError("unreachable")
+
+    def _on_event(self, event: str, d: dict) -> None:
+        if event == "session_done":
+            self.transferred()
+        self.daemon._event_handler("airdrop")(event, d)
 
     async def _detach(self) -> None:
         backend = self.daemon.backends.pop("airdrop", None)

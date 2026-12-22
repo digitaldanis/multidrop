@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -88,6 +89,110 @@ async def test_the_time_is_up(daemon):
     await daemon.airdrop.look()
     assert daemon.airdrop.state == "off" and not daemon.airdrop.error
     assert daemon.fake.calls[-1] == "stop"
+
+
+async def test_wifi_comes_back_after_the_transfer(daemon):
+    """Where AirDrop takes the Wi-Fi away it does not wait for the time to be up."""
+    control = daemon.airdrop
+    daemon.fake.result = radios.Probe(installed=True, ready=True, keeps_wifi=False)
+    await control.turn_on(10)
+    await control.look()
+    assert control.state == "on"                        # nothing happened yet: it waits
+    control._on_event("session_done", {"from": "iPhone", "files": 1})
+    await control.look()
+    assert control.state == "on"                        # maybe there is a second one
+    control._transferred -= daemon.config.airdrop.end_after_transfer
+    daemon.jobs["a"] = {"protocol": "airdrop", "state": "running"}
+    await control.look()
+    assert control.state == "on"                        # there is
+    daemon.jobs["a"]["state"] = "done"
+    await control.look()
+    assert control.state == "off" and not control.error and daemon.fake.calls[-1] == "stop"
+    await control.turn_on(10)                           # the old transfer does not count
+    await control.look()
+    assert control.state == "on"
+
+
+async def test_a_real_transfer_ends_it(daemon, make_config, tmp_path):
+    """Both ways: receiving counts, and so does a job that sent something."""
+    from multidrop.backends.airdrop import AirDropBackend
+    control = daemon.airdrop
+    daemon.config.daemon.accept = "all"
+    daemon.config.airdrop.end_after_transfer = 0.1
+    daemon.fake.result = radios.Probe(installed=True, ready=True, keeps_wifi=False)
+    cfg = make_config("phone")
+    cfg.daemon.accept = "all"
+    cfg.airdrop.bind, cfg.airdrop.mdns, cfg.airdrop.port = "::1", False, 0
+    phone, source = AirDropBackend(cfg), tmp_path / "a.txt"
+    source.write_text("hello")
+
+    async def accept(offer):
+        return {f.id for f in offer.files}
+    await phone.start(accept)
+    try:
+        for sending in (False, True):
+            await control.turn_on(10)
+            assert not control._transferred
+            if sending:
+                await daemon.send({"protocol": "airdrop", "address": "::1", "port": phone.port},
+                                  [source])
+                while daemon._job_tasks:
+                    await asyncio.sleep(0.02)
+            else:
+                pc = await phone.resolve("::1", daemon.backends["airdrop"].port)
+                await phone.send(pc, [source])
+            assert control._transferred and control.state == "on"
+            await asyncio.sleep(0.15)
+            await control.look()
+            assert control.state == "off" and not control.error
+    finally:
+        await phone.stop()
+
+
+@pytest.mark.parametrize("keeps_wifi,wait", [(True, 15.0), (None, 15.0), (False, 0)])
+async def test_it_stays_on_where_nobody_waits_for_wifi(daemon, keeps_wifi, wait):
+    daemon.config.airdrop.end_after_transfer = wait
+    daemon.fake.result = radios.Probe(installed=True, ready=True, keeps_wifi=keeps_wifi)
+    await daemon.airdrop.turn_on(10)
+    daemon.airdrop.transferred()
+    daemon.airdrop._transferred -= 60
+    await daemon.airdrop.look()
+    assert daemon.airdrop.state == "on"
+
+
+async def test_a_running_transfer_may_finish(daemon):
+    control = daemon.airdrop
+    daemon.fake.overtime = 240
+    await control.turn_on(1)
+    daemon.jobs["a"] = {"protocol": "airdrop", "state": "running"}
+    control.until = time.time() - 100
+    await control.look()
+    assert control.state == "on"
+    control.until = time.time() - 241                   # but not for ever
+    await control.look()
+    assert control.state == "off"
+
+
+async def test_what_counts_as_busy(daemon):
+    from multidrop.core import IncomingOffer, OfferFile
+    control = daemon.airdrop
+    await control.turn_on(10)
+    server = daemon.backends["airdrop"].server
+    assert not control._busy()
+    offer = asyncio.ensure_future(daemon._handle_offer(
+        "airdrop", IncomingOffer("airdrop", "iPhone", "::1", [OfferFile("0", "a.jpg", 1)])))
+    await asyncio.sleep(0)
+    assert control._busy()                              # the user is being asked
+    daemon.answer(next(iter(daemon.offers)), False)
+    await offer
+    assert not control._busy()
+    now = time.monotonic()
+    server._accepted["::1"] = (now + 600, "iPhone", False)
+    assert control._busy()                              # accepted, the upload is about to come
+    server._accepted["::1"] = (now + 500, "iPhone", False)
+    assert not control._busy()                          # it never came
+    server._uploads = 1
+    assert control._busy()
 
 
 async def test_a_lost_radio_ends_it(daemon):

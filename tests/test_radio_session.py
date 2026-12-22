@@ -295,6 +295,22 @@ def test_card_counts_as_back_even_if_a_comfort_fails(pc, step):
     assert pc.owed == (step == "restore wifi")
 
 
+def test_connecting_is_tried_again(pc):
+    """The network may be missing from the first scan of the new adapter."""
+    session = Session(pc)
+    session.start(600, "DE")
+    connect, tries = pc.reconnect, []
+
+    def reconnect(card):
+        tries.append(pc.time)
+        if len(tries) == 2:
+            connect(card)
+    pc.reconnect = reconnect
+    session.stop()
+    assert len(tries) == 2 and tries[1] - tries[0] >= 10
+    pc.assert_as_before()
+
+
 @pytest.mark.parametrize("again", ["session", "service"])
 def test_networks_that_did_not_come_back_are_not_forgotten(pc, again):
     session = Session(pc)

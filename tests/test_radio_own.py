@@ -55,7 +55,7 @@ async def test_from_start_to_stop(service):
     probe = await radio.probe()
     assert probe.ready and probe.keeps_wifi is False and probe.card == CARD.name
     await radio.start(600)
-    assert service.asked == [{"do": "start", "seconds": 660, "country": "DE"}]
+    assert service.asked == [{"do": "start", "seconds": 900, "country": "DE"}]
     assert await radio.alive()
     await radio.stop()
     assert service.asked[-1] == {"do": "stop"} and service.closed
@@ -148,3 +148,9 @@ async def test_a_card_that_is_switched_off(service, monkeypatch):
     monkeypatch.setattr(own.cards, "find_card", lambda: replace(CARD, started=False, problem=22))
     probe = await own.OwnRadio().probe()
     assert probe.installed and not probe.ready and "switched off" in probe.say
+
+
+def test_the_service_takes_the_longest_time_we_ask_for():
+    from multidrop.daemon.airdrop import MINUTES
+    from multidrop_radio.session import SECONDS
+    assert MINUTES[1] * 60 + own.OVERTIME + own.MARGIN <= SECONDS[1]

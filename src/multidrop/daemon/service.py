@@ -440,6 +440,8 @@ class Daemon:
                     kwargs["pin"] = pin
                 await backend.send(device, paths, on_event, **kwargs)
             self.jobs[job]["state"] = "done"
+            if backend.name == "airdrop":
+                self.airdrop.transferred()
             self.emit("job_done", job=job, info=dict(self.jobs[job]))
         except (TransferError, OSError) as e:
             self.jobs[job]["state"] = "failed"

@@ -33,6 +33,7 @@ class Radio(ABC):
 
     name = ""                     # shown to the user
     ended = ""                    # why alive() said no, if the radio knows
+    overtime = 0                  # seconds it stays up past start()'s, for a running transfer
 
     @abstractmethod
     async def probe(self) -> Probe:
