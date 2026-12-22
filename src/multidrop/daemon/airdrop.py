@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import errno
 import logging
 import time
 from typing import TYPE_CHECKING
 
+from multidrop import ports
 from multidrop import radio as radios
 from multidrop.backends.airdrop import AirDropBackend, netif
 from multidrop.config import Config
@@ -230,8 +230,7 @@ class AirDropControl:
                 return backend
             except BaseException as e:
                 await backend.stop()
-                taken = isinstance(e, OSError) and e.errno in (errno.EADDRINUSE, errno.EACCES,
-                                                               10048, 10013)    # Winsock's
+                taken = isinstance(e, OSError) and (ports.in_use(e) or ports.forbidden(e))
                 if not taken or port == first + EXTRA_PORTS:
                     raise
         raise AssertionError("unreachable")

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-import errno
 import logging
 from pathlib import Path
 
+from multidrop import ports
 from multidrop.config import Config
 from multidrop.core import (Backend, Device, EventHandler, OfferHandler,
                             _noop_event, collect_files)
@@ -50,14 +50,9 @@ class QuickShareBackend(Backend):
             finally:
                 self._handlers.discard(task)
 
-        try:
-            self._server = await asyncio.start_server(handle, self.qs.bind, self.qs.port)
-        except OSError as e:
-            if e.errno != errno.EADDRINUSE or not self.qs.port:
-                raise
-            self._server = await asyncio.start_server(handle, self.qs.bind, 0)
-            log.warning("Quick Share port %d is in use, using random port %d",
-                        self.qs.port, self._server.sockets[0].getsockname()[1])
+        self._server = await ports.listen(
+            lambda port: asyncio.start_server(handle, self.qs.bind, port),
+            self.qs.port, "Quick Share")
         self.port = self._server.sockets[0].getsockname()[1]
         if self.qs.mdns:
             addresses = self._mdns_addresses()

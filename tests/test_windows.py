@@ -280,13 +280,14 @@ def test_elevated_start_allows_configured_ports(monkeypatch, tmp_path):
     cfg = tmp_path / "c.toml"
     cfg.write_text("[localsend]\nport = 40001\nshare_port = 40002\n[quickshare]\nport = 40003\n")
     assert windows.main(["--allow-network", "--config", str(cfg)]) == 0
-    assert calls == [([40001, 40003, 40002, *range(8771, 8776)], [53317, 5353])]
+    assert calls == [([40001, 30001, 40003, 30003, 40002, 30002, *range(8771, 8776)],
+                      [53317, 5353])]
 
 
 def test_network_access_asks_only_once(monkeypatch, make_config):
     from multidrop import windows, winshell
     requests = []
-    monkeypatch.setattr(winshell, "firewall_rule_present", lambda airdrop: False)
+    monkeypatch.setattr(winshell, "firewall_rule_present", lambda airdrop, tcp: False)
     monkeypatch.setattr(winshell, "request_network_access",
                         lambda args: requests.append(args) or False)
     access = windows.NetworkAccess(make_config("winpc"), ["--config", "x.toml"])
