@@ -9,9 +9,9 @@
  * stop; -1 for any other frame. */
 int awdl_action_tlvs(const uint8_t *frame, int length, int *end);
 
-/* An iPhone can end an action frame with zero padding, and OWL refuses the
- * frame when a byte or two of it is left over. Returns the length without
- * those bytes. */
+/* An iPhone can end an action frame with a byte or two of zero padding.
+ * Returns the length without those bytes. (OWL itself skips them too, zero
+ * or not: owl/src/rx.c.) */
 int frame_fixup_received(uint8_t *frame, int length);
 
 /* OWL announces that it receives 40 MHz frames, whatever the radio daemon

@@ -22,6 +22,8 @@
  * is logged at INFO (F-031).
  *
  * Modified for MultiDrop, 2026-12-21: unaligned fields are read as such.
+ * 2026-12-22: padding after the last TLV is accepted, taken over from
+ * jedbillyb/owl @ b18e466 (Alban Peralta).
  */
 
 #include <string.h>
@@ -330,10 +332,18 @@ int awdl_rx_action(const struct buf *frame, signed char rssi, uint64_t tsft,
 		buf_strip(frame, len);
 	}
 
-	if (buf_len(frame) > 0) {
+	/* Fewer bytes than a TLV header (type + 16-bit length) cannot be a TLV,
+	 * so they are padding, not a malformed frame. Some current Apple devices
+	 * end every action frame with 2 such bytes; rejecting the frame for it
+	 * meant sent_mif below was never set, so the peer was never validated,
+	 * never synced to, and never saw us at all. Anything longer is still a
+	 * TLV we failed to read, and still rejected. */
+	if (buf_len(frame) >= 3) {
 		log_debug("awdl_action: unexpected bytes (%d) at end of frame", buf_len(frame));
 		return RX_UNEXPECTED_FORMAT;
 	}
+	if (buf_len(frame) > 0)
+		log_trace("awdl_action: ignoring %d byte(s) of trailing padding", buf_len(frame));
 
 	if (subtype == AWDL_ACTION_MIF)
 		peer->sent_mif = 1;

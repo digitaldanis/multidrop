@@ -71,7 +71,7 @@ the licence texts are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 | `mt7925/` | [awdl-windows](https://github.com/3esmit/awdl-windows) @ 23d1c6e, `driver/mt7925`, from [Airdrop-for-Windows](https://github.com/Dy1an-Zou/Airdrop-for-Windows) @ b0c3de0; layouts and sequences from mt76 @ 467ae2e | BSD-3-Clause-Clear |
 | `link/` | mtdrop, `driver/radiod/radio_link` | MIT |
 | `radio/` | our own; what a card needs around the chip code was learned from mtdrop | GPL-3.0-or-later |
-| `awdl/owl/` | [OWL](https://github.com/seemoo-lab/owl) in the version of [jedbillyb/owl](https://github.com/jedbillyb/owl) @ 57b8678, with mtdrop's changes | GPL-3.0-or-later |
+| `awdl/owl/` | [OWL](https://github.com/seemoo-lab/owl) in the version of [jedbillyb/owl](https://github.com/jedbillyb/owl) @ b18e466, with mtdrop's changes | GPL-3.0-or-later |
 | `awdl/radiotap/` | [radiotap-library](https://github.com/radiotap/radiotap-library) @ 94984dd | ISC |
 | `awdl/io/`, `compat/`, `compat-win/` | winawdl `awdl/`, with mtdrop's changes and ours (Linux, our pipe) | GPL-3.0-or-later |
 

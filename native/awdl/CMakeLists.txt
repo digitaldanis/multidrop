@@ -100,7 +100,7 @@ if(MULTIDROP_TESTS)
     add_executable(owl_tests
       owl/tests/test_wire.cpp owl/tests/test_awdl_sync.cpp owl/tests/test_awdl_peers.cpp
       owl/tests/test_awdl_election.cpp owl/tests/test_awdl_channel.cpp owl/tests/test_awdl_txgate.cpp
-      owl/tests/test_awdl_rx.cpp tests/owl_rx_tsft_test.cpp)
+      owl/tests/test_awdl_rx.cpp tests/owl_rx_tsft_test.cpp tests/owl_frames_test.cpp)
     target_link_libraries(owl_tests PRIVATE awdl gtest gtest_main)
     add_test(NAME owl COMMAND owl_tests)
     # OWL's tests do not free what they set up.
