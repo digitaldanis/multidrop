@@ -138,7 +138,8 @@ class AirDropBackend(Backend):
         to, and Windows then tries AWDL's addresses on some other adapter until
         the time is up. So tie the connection to ours."""
         if sys.platform == "win32":
-            address, _, scope = self._bind().partition("%")
+            ours = self.ad.bind or interface_address(self.ad.interface) or ""
+            address, _, scope = ours.partition("%")
             if scope:
                 options["local_addr"] = (address, 0, 0, int(scope))
         return aiohttp.TCPConnector(ssl=self.identity.client_ssl_context(), **options)
