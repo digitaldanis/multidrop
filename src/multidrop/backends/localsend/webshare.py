@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import errno
 import html
 import ipaddress
 import logging
@@ -44,6 +43,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
+from multidrop import ports
 from multidrop.core import EventHandler, _noop_event, collect_files
 
 log = logging.getLogger(__name__)
@@ -115,13 +115,10 @@ class WebShare:
         self._runner = web.AppRunner(app, handle_signals=False, access_log=None)
         await self._runner.setup()
         try:
-            await self._listen(self.port)
-        except OSError as e:
-            if e.errno != errno.EADDRINUSE or not self.port:
-                await self._runner.cleanup()
-                raise
-            await self._listen(0)
-            log.warning("share port %d is in use, using a random port", self.port)
+            await ports.listen(self._listen, self.port, "share")
+        except OSError:
+            await self._runner.cleanup()
+            raise
         self.expires = time.time() + self.minutes * 60
         self._timer = asyncio.get_running_loop().call_later(
             self.minutes * 60, self._stop_soon, "expired")

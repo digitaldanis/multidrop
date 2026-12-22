@@ -2,6 +2,16 @@
 
 Share files, your screen and audio with devices nearby – Linux and Windows.
 
+### New in 0.3.1
+
+- **Windows: MultiDrop did not start** and showed *no protocol could be
+  started … winerror 10013*. Windows can block the ports MultiDrop uses,
+  mostly on PCs with Hyper-V, WSL or Docker. MultiDrop now takes other ports
+  by itself and phones still find it. If the window then says *Phones can't
+  reach this PC yet*, click **Let phones connect** once (installing the update
+  with `MultiDrop-Setup.exe` does it too).
+- If MultiDrop really cannot start, it says why instead of showing a traceback.
+
 ### New in 0.3.0
 
 - **AirDrop on Windows** – with a supported Wi-Fi card (most current Intel and

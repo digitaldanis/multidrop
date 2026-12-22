@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import errno
 import logging
 import os
 import secrets
@@ -21,6 +20,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from multidrop import ports
 from multidrop.config import WINDOWS, Config, runtime_dir
 
 from .api import WEB_PORT, build_app
@@ -164,15 +164,8 @@ async def run(cfg: Config, *, notifications: bool | None = None,
     try:
         await daemon.start()
         await runner.setup()
-        tcp = web.TCPSite(runner, "127.0.0.1", cfg.daemon.web_port)
-        try:
-            await tcp.start()
-        except OSError as e:
-            if e.errno != errno.EADDRINUSE or not cfg.daemon.web_port:
-                raise
-            tcp = web.TCPSite(runner, "127.0.0.1", 0)
-            await tcp.start()
-            log.warning("web UI port %d is in use, using a random port", cfg.daemon.web_port)
+        await ports.listen(lambda port: web.TCPSite(runner, "127.0.0.1", port).start(),
+                           cfg.daemon.web_port, "web UI")
         port = next(a[1] for a in runner.addresses if isinstance(a, tuple))
         app[WEB_PORT][0] = port
         if not WINDOWS:     # local API socket; on Windows the token-guarded HTTP API only

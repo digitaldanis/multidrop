@@ -151,6 +151,18 @@ jobs:
           if (-not $p.WaitForExit(90000)) { $p.Kill(); $code = "timeout" } else { $code = $p.ExitCode }
           Get-Content "$env:LOCALAPPDATA\multidrop\multidrop.log" -ErrorAction SilentlyContinue
           if ($code -ne 0) { throw "self-test failed: $code" }
+      - name: Self-test with our ports blocked by Windows
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $log = "$env:LOCALAPPDATA\multidrop\multidrop.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          python packaging\windows\test-blocked-ports.py dist\MultiDrop.exe
+          $code = $LASTEXITCODE
+          Get-Content $log -ErrorAction SilentlyContinue
+          if ($code -ne 0) { throw "MultiDrop.exe does not start with blocked ports: $code" }
+          if (-not (Select-String -Path $log -Pattern "localsend listening on port 43317")) { throw "LocalSend is not on its spare port" }
+          if (-not (Select-String -Path $log -Pattern "quickshare listening on port 43318")) { throw "Quick Share is not on its spare port" }
       - name: Build MultiDrop-Setup.exe (Inno Setup, per-user install)
         shell: pwsh
         run: |

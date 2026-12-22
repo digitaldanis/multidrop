@@ -9,8 +9,10 @@ tray menu switch the same entries.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 APP_NAME = "MultiDrop"
@@ -106,16 +108,22 @@ OLD_FIREWALL_RULES = (APP_NAME,)        # private networks only, before 0.2
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(args, capture_output=True, text=True, timeout=60,
+    return subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=60,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def firewall_rule_present(airdrop: bool = False) -> bool:
-    """Are phones let in? The link-local rule (new in 0.3) only counts where
-    AirDrop is possible: nobody else is asked for admin rights again."""
-    return all(_run(["netsh", "advfirewall", "firewall", "show", "rule",
-                     f"name={name}"]).returncode == 0
-               for name in (FIREWALL_RULE, *([LINK_LOCAL_RULE] if airdrop else [])))
+def firewall_rule_present(airdrop: bool = False, tcp: Iterable[int] = ()) -> bool:
+    """Are phones let in, on all `tcp` ports? The link-local rule (new in 0.3)
+    only counts where AirDrop is possible: nobody else is asked for admin
+    rights again."""
+    for name in (FIREWALL_RULE, *([LINK_LOCAL_RULE] if airdrop else [])):
+        r = _run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"])
+        if r.returncode != 0:
+            return False
+        if name == FIREWALL_RULE and not {str(p) for p in tcp} <= set(
+                re.findall(r"\d+", r.stdout or "")):
+            return False                # from before we had to use another port
+    return True
 
 
 def firewall_commands(tcp: list[int], udp: list[int]) -> list[list[str]]:

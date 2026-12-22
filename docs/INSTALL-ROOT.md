@@ -34,6 +34,9 @@ With a firewall enabled, allow these on the local network:
 | 53320/tcp | browser download | only while `multidrop share` runs |
 | 8771-8775/tcp | AirDrop | only on `awdl0`, from `fe80::/64` |
 
+If one of our ports is in use or blocked, MultiDrop takes the one 10000 below
+(43317, 43318, 43320) and says so in its log.
+
 Example with `ufw`: `sudo ufw allow from 192.168.0.0/16 to any port 53317:53318 proto tcp`
 (and likewise for the other rows). On Windows the firewall asks when
 MultiDrop.exe starts for the first time – allow "Private networks".

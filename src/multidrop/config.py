@@ -84,8 +84,8 @@ class LocalSendConfig:
 @dataclass
 class QuickShareConfig:
     enabled: bool = True
-    # Fixed so a firewall rule is possible. If it is taken, a random free
-    # port is used instead (logged); 0 = always random.
+    # Fixed so a firewall rule is possible. If it is taken or blocked, another
+    # one is used instead (logged, see ports.py); 0 = always random.
     port: int = 53318   # = quickshare.frames.DEFAULT_PORT
     bind: str = "0.0.0.0"
     # IPv4 addresses to announce over mDNS. Empty = the default-route address.
