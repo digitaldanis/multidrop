@@ -36,6 +36,8 @@ if ($signature.Status -ne "Valid") { throw "wintun.dll: $($signature.StatusMessa
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; Done "Inno Setup" }
 $version = (Select-String pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+# v0.4.0-beta1 installs as that, so the final version sees that it is newer.
+if ($env:GITHUB_REF_NAME -match '^v(\d.*-.+)$') { $version = $Matches[1] }
 & $iscc /Q "/DAppVersion=$version" packaging\windows\radio\radio.iss
 Done "iscc"
 Get-Item dist\MultiDrop-AirDrop-Setup.exe | Format-Table Name, Length
