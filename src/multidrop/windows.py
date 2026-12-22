@@ -31,7 +31,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from multidrop import daemon, winshell
+from multidrop import daemon, ports, winshell
 from multidrop.config import Config, runtime_dir
 from multidrop.daemon.airdrop import EXTRA_PORTS
 from multidrop.daemon.api import TOKEN_HEADER
@@ -143,17 +143,20 @@ class NetworkAccess:
 
     MDNS = 5353
 
-    def __init__(self, cfg: Config, config_args: list[str] = ()):
-        self.tcp = [p for p in (cfg.localsend.port, cfg.quickshare.port,
-                                cfg.localsend.share_port) if p]
+    def __init__(self, cfg: Config, config_args: list[str] = (), used: list[int] = ()):
+        self.tcp = [q for p in (cfg.localsend.port, cfg.quickshare.port,
+                                cfg.localsend.share_port) if p for q in (p, ports.spare(p))]
         if cfg.airdrop.port:
             self.tcp += range(cfg.airdrop.port, cfg.airdrop.port + EXTRA_PORTS + 1)
         self.udp = [p for p in (cfg.localsend.multicast_port, self.MDNS) if p]
+        # The ports we got; a random one (last resort) cannot be in the rule.
+        self._used = [p for p in used if p in self.tcp]
         self._config_args = list(config_args)
         self._asked_flag = cfg.state_dir / "windows-network-asked"
 
     def status(self) -> dict:
-        return {"ok": winshell.firewall_rule_present(airdrop=radio_client.installed())}
+        return {"ok": winshell.firewall_rule_present(
+            airdrop=radio_client.installed(), tcp=self._used)}
 
     def request(self) -> dict:
         self._asked_flag.parent.mkdir(parents=True, exist_ok=True)
@@ -173,6 +176,15 @@ class NetworkAccess:
                 log.info("asking for network access: %s", self.request())
         except (OSError, subprocess.SubprocessError) as e:
             log.warning("network access: %s", e)
+
+
+def _error_box(text: str) -> None:
+    """The windowed .exe has no console; without this only a traceback shows."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, APP_NAME, 0x10)    # MB_ICONERROR
+    else:
+        print(text, file=sys.stderr)
 
 
 def _exit(code: int) -> None:
@@ -245,6 +257,13 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as e:
             log.warning("handing over to the running instance failed: %s", e)
         return 0
+    except Exception as e:
+        log.exception("start failed")
+        if not args.selftest:           # nobody is there to close it
+            _error_box(f"{APP_NAME} could not start.\n\n{e}\n\n"
+                       "Restarting the PC often helps. If it does not, please report it "
+                       f"with this file:\n{log_dir / 'multidrop.log'}")
+        return 1
     if args.selftest:
         try:
             code = _selftest(service)
@@ -258,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
             service.api("/api/selection", {"paths": paths})
         except (OSError, ValueError) as e:
             log.warning("files from the command line: %s", e)
-    network = NetworkAccess(cfg, config_args)
+    used = [p["port"] for p in service.api("/api/status")["protocols"].values()]
+    network = NetworkAccess(cfg, config_args, used)
     threading.Thread(target=network.ask_once, daemon=True).start()
     window = None
     use_window = not args.browser and importlib.util.find_spec("webview") is not None

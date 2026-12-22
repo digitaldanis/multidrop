@@ -211,6 +211,14 @@ start, and uninstalling removes it.
 </details>
 
 <details>
+<summary><b>MultiDrop doesn't start on Windows: "winerror 10013".</b></summary>
+
+Windows has blocked the ports MultiDrop uses, which happens on PCs with
+Hyper-V, WSL or Docker. Since 0.3.1 MultiDrop takes other ports by itself, so
+please update. With an older version, restarting the PC often helps.
+</details>
+
+<details>
 <summary><b>Where do received files go?</b></summary>
 
 Into `Downloads/multidrop` in your home folder; change it with `download_dir`

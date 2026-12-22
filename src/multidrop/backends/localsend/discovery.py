@@ -13,6 +13,8 @@ import socket
 import struct
 from collections.abc import Callable
 
+from multidrop import ports
+
 log = logging.getLogger(__name__)
 
 # (message, sender_ip)
@@ -42,12 +44,23 @@ class MulticastDiscovery:
         self.port = port
         self.interface = interface
         self.on_message = on_message
+        # The system blocks our port: we can announce, but not hear others.
+        self.deaf = False
         self._transport: asyncio.DatagramTransport | None = None
 
     async def start(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("", self.port))
+        try:
+            sock.bind(("", self.port))
+        except OSError as e:
+            if not ports.forbidden(e):
+                sock.close()
+                raise
+            log.warning("LocalSend: UDP port %d is blocked by the system; others find "
+                        "this PC, but it hears them only when they answer", self.port)
+            self.deaf = True
+            sock.bind(("", 0))
         mreq = struct.pack("4s4s", socket.inet_aton(self.group),
                            socket.inet_aton(self.interface))
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)

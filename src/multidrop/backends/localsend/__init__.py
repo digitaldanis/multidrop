@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import errno
 import logging
 import secrets
 from pathlib import Path
@@ -23,6 +22,7 @@ from .server import LocalSendServer
 log = logging.getLogger(__name__)
 
 ANNOUNCE_DELAYS = (0.0, 0.5, 2.0)
+DEAF_INTERVAL = 10.0        # seconds, see MulticastDiscovery.deaf
 
 
 def _in_default_lan(address: str) -> bool:
@@ -73,7 +73,8 @@ class LocalSendBackend(Backend):
         Without `on_offer` every incoming transfer is refused; this is the
         mode used for `devices` and `send`, where we only need to be
         reachable for discovery. Then `allow_other_port` lets us fall back
-        to a free port if a receiver already holds the configured one.
+        to a free port if a receiver already holds the configured one. A port
+        the system blocks is always replaced; peers are told the real one.
         """
         ssl_ctx = self.identity.server_ssl_context() if self.identity else None
         if on_offer is not None:
@@ -83,19 +84,15 @@ class LocalSendBackend(Backend):
             host=self.ls.bind, port=self.ls.port, ssl_context=ssl_ctx,
             pin=self.ls.pin, on_offer=on_offer, on_event=on_event,
             on_peer=self._add_peer)
-        try:
-            await server.start()
-        except OSError as e:
-            if not (allow_other_port and e.errno == errno.EADDRINUSE):
-                raise
-            server.port = 0
-            await server.start()
+        await server.start(allow_other_port)
         self.server = server
         self.discovery = MulticastDiscovery(
             self.ls.multicast_group, self.ls.multicast_port,
             self.ls.multicast_interface, self._on_multicast)
         await self.discovery.start()
         self._spawn(self._announce_burst())
+        if self.discovery.deaf:
+            self._spawn(self._keep_announcing())
 
     async def stop(self) -> None:
         for t in list(self._tasks):
@@ -128,6 +125,13 @@ class LocalSendBackend(Backend):
     async def _announce_burst(self) -> None:
         for i, delay in enumerate(ANNOUNCE_DELAYS):
             await asyncio.sleep(delay - (ANNOUNCE_DELAYS[i - 1] if i else 0))
+            self.announce()
+
+    async def _keep_announcing(self) -> None:
+        """We cannot hear others ask who is there, so tell them regularly;
+        they answer over HTTP."""
+        while True:
+            await asyncio.sleep(DEAF_INTERVAL)
             self.announce()
 
     def announce(self) -> None:

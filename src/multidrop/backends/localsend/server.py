@@ -12,6 +12,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+from multidrop import ports
 from multidrop.core import (ChecksumError, Device, EventHandler,
                             IncomingFileWriter, IncomingOffer, OfferFile,
                             OfferHandler, TransferError)
@@ -87,7 +88,7 @@ class LocalSendServer:
         self._pin_failures: dict[str, int] = {}
         self._runner: web.AppRunner | None = None
 
-    async def start(self) -> None:
+    async def start(self, allow_other_port: bool = False) -> None:
         app = web.Application(client_max_size=16 * 1024 * 1024)
         app.router.add_get(f"{API}/info", self._info)
         app.router.add_post(f"{API}/register", self._register)
@@ -96,11 +97,17 @@ class LocalSendServer:
         app.router.add_post(f"{API}/cancel", self._cancel)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
-        site = web.TCPSite(self._runner, self.host, self.port,
-                           ssl_context=self.ssl_context)
+        try:
+            self.port = await ports.listen(self._listen, self.port, "LocalSend",
+                                           share=allow_other_port)
+        except OSError:
+            await self.stop()
+            raise
+
+    async def _listen(self, port: int) -> int:
+        site = web.TCPSite(self._runner, self.host, port, ssl_context=self.ssl_context)
         await site.start()
-        # Resolve port 0 to the port actually bound.
-        self.port = site._server.sockets[0].getsockname()[1]
+        return site._server.sockets[0].getsockname()[1]     # the real one for port 0
 
     async def stop(self) -> None:
         if self._runner is not None:
