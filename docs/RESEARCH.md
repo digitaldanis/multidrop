@@ -59,6 +59,23 @@ from them is built into MultiDrop unless noted.
   `40 <3 tag bytes> 00000000 03 <4×2 hash> 00` and the published
   `00×8 01 <4×2 hash> 00` (Celosia/Cunche, PETS 2020). Without an Apple identity
   the hashes are zero → "Everyone" only.
+- **Finding iPhones:** their mDNS does not arrive on a Linux `awdl0`, so a
+  search by mDNS alone finds Macs but no iPhone (#39). Owly works around it, and
+  MultiDrop does the same: ask every AWDL peer for `/Discover` on port 8770,
+  again and again, because a phone refuses connections until the BLE
+  advertisement has woken it (Owly's `docs/SPEC.md` DISC-5; why the mDNS is
+  missing is an open question there too). MultiDrop reads the peers from the
+  kernel's neighbour table (`ip -6 neigh show dev awdl0`), where both OWL and
+  Owly enter them, so it needs no radio-specific call and no root.
+- **Waking them:** a connectable advertisement every 100 ms with a random tag
+  (BLE-5). BlueZ takes the interval from 5.77 on (`src/advertising.c`); before, it
+  needs `bluetoothd --experimental` and otherwise ignores it, and Linux sends
+  every 1.28 s. Connectable means the adapter's public address, a plain
+  advertisement gets a random one (`hci_sync.c`). Whether iPhones need the
+  connectable kind is not known: Owly uses it because Apple does. The Windows
+  programs wake them with the plain kind.
+- **TLS:** the server name is `airdrop.local`. Without one, aiohttp sends the
+  scoped address, and Owly's receiver ends the handshake.
 - **Ask form** (macOS/iOS 26): `TransferID`, `TransferType {files: {}}` or
   `{links: {}}`, `Items`, per file `FileSize`, `FileIcon`. Upload:
   `application/x-dvzip` with `TotalBytes` and `TransferID` headers.

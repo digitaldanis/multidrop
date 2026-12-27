@@ -456,7 +456,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--via", choices=PROTOCOLS, help="use only this protocol")
 
     d = sub.add_parser("devices", help="list nearby devices")
-    d.add_argument("--timeout", type=float, default=4.0)
+    d.add_argument("--timeout", type=float, help="seconds to search (default 4, AirDrop 12)")
     d.add_argument("--json", action="store_true")
     via(d)
 
@@ -465,7 +465,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--to", help="device name or IP[:PORT]")
     s.add_argument("--text", help="send this text or URL instead of / besides files")
     s.add_argument("--pin", help="PIN the LocalSend receiver asks for")
-    s.add_argument("--timeout", type=float, default=4.0, help="discovery time")
+    s.add_argument("--timeout", type=float,
+                   help="seconds to search for the device (default 4, AirDrop 12)")
     s.add_argument("--qr", action="store_true",
                    help="Quick Share: show a QR code, send to the phone that scans it")
     s.add_argument("--timeout-qr", type=float, default=120.0, help=argparse.SUPPRESS)
@@ -518,6 +519,8 @@ def main(argv: list[str] | None = None) -> int:
     if WINDOWS:
         _utf8_output()
     args = build_parser().parse_args(argv)
+    if getattr(args, "timeout", 0) is None:     # iPhones need some seconds to wake up
+        args.timeout = 12.0 if args.via == "airdrop" else 4.0
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     cfg = _load_config(args)

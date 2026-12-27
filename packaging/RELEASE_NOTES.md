@@ -2,6 +2,22 @@
 
 Share files, your screen and audio with devices nearby – Linux and Windows.
 
+### New in 0.3.2
+
+- **AirDrop on Linux: a new way to find iPhones** – MultiDrop only listened for
+  devices that announce themselves, and what an iPhone announces does not
+  arrive on Linux. It now also asks every device the radio hears, again and
+  again until the phone is awake. So far this is tested with Owly's receiver
+  in place of the phone, not with a real iPhone, so please tell us how it goes.
+  Thanks @alexm8002 (#39).
+- **AirDrop to a PC with Owly** works; Owly refused the connection before.
+- **AirDrop: iPhones that change their address** are offered under the new one,
+  and `multidrop devices --via airdrop` searches for 12 s instead of 4.
+- **Security:** while AirDrop was on, somebody nearby could fill the memory and
+  the disk of the PC with one small request, without you accepting anything.
+  Such requests are refused now. Please update.
+- Switching AirDrop off during a search also ends the Bluetooth wake-up.
+
 ### New in 0.3.1
 
 - **Windows: MultiDrop did not start** and showed *no protocol could be

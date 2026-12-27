@@ -123,7 +123,9 @@ class AirDropConfig:
     # "os26" or "published" (older iOS), see airdrop/ble.py. Windows: the form
     # the Windows AWDL radio programs have woken iPhones with.
     ble_shape: str = "published" if sys.platform == "win32" else "os26"
-    ble_connectable: bool = False  # Apple's own adverts are connectable
+    # As Apple devices send it, with the plain kind as a fallback (BlueZ only).
+    # Goes out with the adapter's own address; false: with a random one.
+    ble_connectable: bool = sys.platform != "win32"
     # Keep the advertisement on this many seconds after the last search or
     # send: iPhones announce 2-50 s after they first see it (mtdrop FINDINGS
     # F-028, winawdl DESIGN-NOTES "Sending"), longer than one 3 s search.

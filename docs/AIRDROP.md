@@ -14,8 +14,9 @@ computer, and gives the Wi-Fi card back when the time is up.
 
 What does your computer have? `multidrop airdrop check` (read-only).
 
-**Tested:** Linux → Mac with omdrop-owl on a MediaTek MT7925. The new parts
-(Owly, nekodrop, the switch) are tested in CI without a radio: two MultiDrops
+**Tested:** Linux → Mac with omdrop-owl on a MediaTek MT7925, and Linux →
+iPhone with Owly on a Realtek RTL8922AE ([#39](../../../issues/39)). The rest
+(nekodrop, the switch) is tested in CI without a radio: two MultiDrops
 find each other and send a file over a real network interface, on Linux and on
 Windows. Not yet tried: a Windows PC with nekodrop and an iPhone. If you do,
 please [tell us](../../../issues/new/choose) how it went.
@@ -62,6 +63,21 @@ No radio for your card? iPhones reach this PC with the free LocalSend app.
 
 Set AirDrop to **Everyone for 10 Minutes**. “Contacts Only” does not work:
 that needs an Apple identity, which MultiDrop does not have.
+
+### MultiDrop does not find the iPhone
+
+- Unlock it and set AirDrop to Everyone again: after 10 minutes iOS goes back to
+  “Contacts Only”.
+- Bluetooth must be on, on both sides. MultiDrop wakes the phone with it. On
+  Linux, BlueZ 5.77 or newer (`bluetoothctl --version`) wakes it faster.
+- Give it time and search again. A sleeping phone can take 10 seconds or more.
+- Linux: `ip -6 neigh show dev awdl0` lists the devices the radio hears. Nothing
+  there: it does not hear the phone. To see what they answer, quit MultiDrop,
+  run `multidrop -v airdrop run` in a terminal and `multidrop devices --via
+  airdrop` in a second one, and look for `trying peer …` in the first.
+- While MultiDrop searches or sends, the wake-up carries your Bluetooth adapter's
+  address. `ble_connectable = false` under `[airdrop]` in the config uses a random
+  one instead.
 
 ## Command line
 
