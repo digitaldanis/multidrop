@@ -140,3 +140,39 @@ async def test_ask_from_a_stranger_cannot_blow_up(make_config):
     [offer] = offers
     assert offer.sender_name == "Apple device"
     assert [(f.name, f.mime) for f in offer.files] == [("unnamed", None)]
+
+
+async def test_a_small_ask_stays_small(make_config):
+    """One text used for thousands of files is short in a plist, and long on
+    the page and in the history."""
+    _, b = await _pair(make_config)
+    offers = []
+
+    async def remember(offer):
+        offers.append(offer)
+        return set()
+    await b.start(remember)
+    same = {"FileName": "n" * 200_000, "FileSize": 1}
+    many = [{"FileName": f"holiday/IMG_{i:05}.HEIC", "FileSize": 1} for i in range(10_000)]
+    number = b"<plist><dict><key>Files</key><array><dict><key>FileName</key><string>a</string>" \
+             b"<key>FileSize</key>%s</dict></array></dict></plist>"
+    try:
+        async with client.session(b.identity.client_ssl_context()) as http:
+            async def ask(body):
+                if isinstance(body, dict):
+                    body = plistlib.dumps(body, fmt=plistlib.FMT_BINARY)
+                assert len(body) < 600_000
+                async with http.post(client.url_for("127.0.0.1", b.port, "/Ask"), data=body) as r:
+                    return r.status
+            assert await ask({"Files": [same] * 9000}) == 413
+            assert await ask({"Items": ["http://" + "n" * 200_000] * 9000}) == 413
+            assert await ask({"Items": ["http://a"] * 10_001}) == 413
+            assert not offers
+            assert await ask({"Files": many}) == 401
+            assert len(offers.pop().files) == 10_000
+            for size in (b"<integer>0x%s</integer>" % (b"f" * 8000), b"<real>inf</real>"):
+                assert await ask(number % size) == 401
+                [file] = offers.pop().files
+                assert (file.size, file.size_known) == (0, False)
+    finally:
+        await b.stop()

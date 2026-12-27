@@ -78,7 +78,7 @@ def pc(make_config):
 async def test_sent_often_and_connectable(bluez, pc):
     async with pc._wake():
         assert len(bluez.active) == 1
-    await pc._stop_ble()
+    await pc._end_ble()
     assert not bluez.active
     [seen] = bluez.seen
     assert seen["Type"] == Variant("s", "peripheral")
@@ -133,6 +133,33 @@ async def test_a_search_and_a_send_at_once_share_one(pc, monkeypatch):
             assert len(running) == 1
     await asyncio.gather(use(), use())
     assert len(started) == 1 and not running
+
+
+@pytest.mark.parametrize("linger", [0, 30])
+@pytest.mark.parametrize("after", [0.02, 0.1])      # while it starts, while it runs
+async def test_nothing_is_left_when_airdrop_is_switched_off(pc, monkeypatch, linger, after):
+    running = []
+
+    class Slow:
+        async def start(self):
+            await asyncio.sleep(0.05)
+            running.append(self)
+
+        async def stop(self):
+            running.remove(self)
+
+    monkeypatch.setattr(ble, "advertiser", lambda *a: Slow())
+    pc.ad.ble_linger = linger
+
+    async def use():
+        async with pc._wake():
+            await asyncio.sleep(0.1)
+    search = asyncio.ensure_future(use())
+    await asyncio.sleep(after)
+    assert len(running) == (after > 0.05)
+    await pc.stop()
+    await search
+    assert not running and pc._ble_users == 0 and pc._ble_stop is None
 
 
 def test_every_search_has_its_own_tag():

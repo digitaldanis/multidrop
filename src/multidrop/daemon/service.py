@@ -343,11 +343,11 @@ class Daemon:
         for key in [k for k, t in self._seen.items() if now - t > DEVICE_TTL]:
             self._seen.pop(key, None)
             self.devices.pop(key, None)
-        for d in found:
+        for i, d in enumerate(found):
             key = device_key(d)
-            self.devices.pop(key, None)         # to the end: the order of `found` counts
+            seen = now - i * 1e-6               # the order of `found` counts
             self.devices[key] = d
-            self._seen[key] = now
+            self._seen[key] = seen
             # AirDrop finds one receiver by mDNS now and by its radio address
             # then, under different ids. Whoever holds the other key (a file
             # dialog is open) can still send with it.
@@ -355,7 +355,7 @@ class Daemon:
                 if k != key and d.protocol == o.protocol == "airdrop" \
                         and (o.address, o.port) == (d.address, d.port):
                     self.devices[k] = replace(d, id=o.id)
-                    self._seen[k] = now
+                    self._seen[k] = seen
 
     def device_groups(self) -> list[dict]:
         """Devices by name; per name the protocols in `prefer` order, and the

@@ -340,6 +340,18 @@ def test_both_addresses_in_one_search(make_config):
     assert targets(d) == [("iPhone", [("new", OTHER), ("old", PHONE)])]
 
 
+def test_the_old_address_under_two_ids(make_config):
+    """The id shown stays the one known first, whichever way finds the device,
+    and does not keep the old address in front of the new one."""
+    d = Daemon(make_config("pc"), backends=[])
+    announced, heard = device("Mac", PHONE, service_id="mdns"), device("Mac", PHONE)
+    for now, found in enumerate([announced, heard, announced, heard, heard], 1):
+        d._merge([found], now=float(now))
+        assert targets(d) == [("Mac", [("mdns", PHONE)])]
+    d._merge([device("Mac", OTHER, service_id="new"), heard], now=9.0)
+    assert targets(d) == [("Mac", [("new", OTHER), ("mdns", PHONE)])]
+
+
 def test_the_address_heard_last_comes_first(make_config):
     d = Daemon(make_config("pc"), backends=[])
     d._merge([device("iPhone", PHONE, service_id="old")], now=1.0)

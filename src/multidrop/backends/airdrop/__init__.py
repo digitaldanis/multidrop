@@ -94,16 +94,18 @@ class AirDropBackend(Backend):
             self._ble_stop = None
         try:
             async with self._ble_starting:      # a search and a send at once: one is enough
-                if self._ble is None:
+                if self._ble is None and not self._stopped:
                     self._ble = await self._advertise()
+                    if self._stopped:           # stop() came meanwhile and found nothing
+                        await self._end_ble()
             yield
         finally:
             self._ble_users -= 1
             if self._ble_users == 0 and self._ble is not None:
-                if self.ad.ble_linger > 0:
+                if self.ad.ble_linger > 0 and not self._stopped:
                     self._ble_stop = asyncio.ensure_future(self._stop_ble(self.ad.ble_linger))
                 else:
-                    await self._stop_ble()
+                    await self._end_ble()
 
     async def _advertise(self):
         """The wake-up advertisement, running; None if Bluetooth cannot do it."""
@@ -120,10 +122,13 @@ class AirDropBackend(Backend):
         log.warning("AirDrop wake-up: %s", error)
         return None
 
-    async def _stop_ble(self, after: float = 0) -> None:
-        if after:
-            await asyncio.sleep(after)
-        if self._ble_users == 0 and self._ble is not None:
+    async def _stop_ble(self, after: float) -> None:
+        await asyncio.sleep(after)
+        if self._ble_users == 0:
+            await self._end_ble()
+
+    async def _end_ble(self) -> None:
+        if self._ble is not None:
             ble_adv, self._ble = self._ble, None
             await ble_adv.stop()
 
@@ -170,8 +175,7 @@ class AirDropBackend(Backend):
         if self._ble_stop is not None:
             self._ble_stop.cancel()
             self._ble_stop = None
-        self._ble_users = 0
-        await self._stop_ble()
+        await self._end_ble()       # whoever still uses it counts itself out
         if self._publisher is not None:
             await self._publisher.stop()
             self._publisher = None

@@ -75,9 +75,9 @@ MAX_TEXT = 64 * 1024
 def _size(value, default=0):
     try:
         n = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
-    return n if n >= 0 else default
+    return n if 0 <= n < 1 << 63 else default   # a plist can hold numbers of 32 kB
 
 
 class AirDropServer:
@@ -129,7 +129,7 @@ class AirDropServer:
         files = ask.get("Files") if isinstance(ask.get("Files"), list) else []
         items = ask.get("Items") if isinstance(ask.get("Items"), list) else []
         links = [i for i in items if isinstance(i, str) and i.startswith(("http://", "https://"))]
-        if len(files) > archive.MAX_MEMBERS:
+        if max(len(files), len(links)) > archive.MAX_MEMBERS:
             return web.Response(status=413)
         offer_files = [OfferFile(id=str(i), name=plist.text(f.get("FileName")) or "unnamed",
                                  size=_size(f.get("FileSize")),
@@ -141,6 +141,10 @@ class AirDropServer:
                            for i, u in enumerate(links)]
         if not offer_files:
             return web.Response(status=400, text="nothing offered")
+        # A plist can use one long text for thousands of files. The page and the
+        # history write it out for each of them, so it counts each time.
+        if sum(len(f.name) + len(f.text or "") for f in offer_files) > MAX_PLIST:
+            return web.Response(status=413)
         offer = IncomingOffer("airdrop", sender, address, offer_files)
         if self.on_offer is None:
             accepted = set()
