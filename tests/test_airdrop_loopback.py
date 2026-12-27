@@ -82,6 +82,17 @@ async def test_rejected(airdrop, tmp_path):
     assert events.of("rejected") and not list(b.config.download_dir.glob("*"))
 
 
+async def test_tls_name_is_a_name_and_not_the_address(airdrop, tmp_path):
+    """Owly's receiver hangs up on "fe80::…%awdl0" as the server name."""
+    a, b, _ = await airdrop()
+    names = []
+    b.server.ssl_context.sni_callback = lambda sock, name, context: names.append(name)
+    f = tmp_path / "x.txt"
+    f.write_text("x")
+    await a.send(await a.resolve("127.0.0.1", b.port), [f])
+    assert len(names) >= 2 and set(names) == {"airdrop.local"}
+
+
 async def test_sender_presents_client_certificate(airdrop, tmp_path):
     """A peer requiring mTLS must accept Discover, Ask and Upload alike."""
     import ssl

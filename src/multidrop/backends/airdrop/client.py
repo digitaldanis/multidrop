@@ -17,8 +17,12 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import mimetypes
 import plistlib
+import ssl
+import time
+import unicodedata
 import uuid
 from pathlib import Path
 
@@ -29,7 +33,16 @@ from multidrop.core import EventHandler, TransferError
 
 from . import archive
 
+log = logging.getLogger(__name__)
+
 ASK_TIMEOUT = 300          # the receiver's user has this long to accept
+# Sent in the TLS handshake. Without it the peer's address goes out as the name,
+# "fe80::…%awdl0": Apple does not mind, Owly's receiver hangs up.
+SERVER_NAME = "airdrop.local"
+# Any device in radio range may answer /Discover: limits for what it sends.
+MAX_ANSWER = 1024 * 1024
+MAX_NAME = 100
+DIRECTION = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 UTI = {"image/jpeg": "public.jpeg", "image/png": "public.png", "image/heic": "public.heic",
        "video/mp4": "public.mpeg-4", "video/quicktime": "com.apple.quicktime-movie",
        "application/pdf": "com.adobe.pdf", "text/plain": "public.plain-text",
@@ -89,27 +102,52 @@ def url_for(host: str, port: int, path: str) -> yarl.URL:
     return yarl.URL.build(scheme="https", host=host, port=port, path=path)
 
 
+def session(context: ssl.SSLContext, **connector) -> aiohttp.ClientSession:
+    """For requests to AirDrop receivers. They do not compress their answers, so
+    nothing is unpacked: a small answer could become a huge one."""
+    return aiohttp.ClientSession(
+        connector=aiohttp.TCPConnector(ssl=context, **connector), auto_decompress=False,
+        headers={"Accept-Encoding": "identity", "User-Agent": "AirDrop/1.0"})
+
+
+def shown(value) -> str | None:
+    """A name from a stranger, fit for a list and a terminal; None if it is none."""
+    if not isinstance(value, str):
+        return None
+    name = " ".join(value[:4 * MAX_NAME].split())
+    return "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cs")
+                   and c not in DIRECTION)[:MAX_NAME].strip() or None
+
+
 async def _post(http: aiohttp.ClientSession, host: str, port: int, path: str, body: dict,
-                timeout: float) -> tuple[int, dict]:
+                timeout: aiohttp.ClientTimeout) -> tuple[int, dict]:
     data = plistlib.dumps(body, fmt=plistlib.FMT_BINARY)
     async with http.post(url_for(host, port, path), data=data,
-                         headers={"Content-Type": "application/octet-stream",
-                                  "User-Agent": "AirDrop/1.0"},
-                         timeout=aiohttp.ClientTimeout(total=timeout)) as r:
-        raw = await r.read()
+                         headers={"Content-Type": "application/octet-stream"},
+                         server_hostname=SERVER_NAME, timeout=timeout) as r:
+        raw = bytearray()
+        async for chunk in r.content.iter_chunked(1 << 16):
+            raw += chunk
+            if len(raw) > MAX_ANSWER:
+                raise TransferError(f"{path}: the answer is too long")
     try:
-        answer = plistlib.loads(raw) if raw else {}
+        answer = plistlib.loads(bytes(raw)) if raw else {}
     except Exception:
         answer = {}
     return r.status, answer if isinstance(answer, dict) else {}
 
 
-async def discover(http: aiohttp.ClientSession, host: str, port: int) -> dict:
+async def discover(http: aiohttp.ClientSession, host: str, port: int,
+                   connect: float | None = None) -> dict:
+    """What the receiver says about itself; its name and model are safe to show.
+    `connect`: give up on a peer that has not finished the handshake by then."""
     status, answer = await _post(http, host, port, "/Discover",
-                               {"DeviceSupportFlags": 111611}, 10)
+                                 {"DeviceSupportFlags": 111611},
+                                 aiohttp.ClientTimeout(total=10, sock_connect=connect))
     if status != 200:
         raise TransferError(f"/Discover: HTTP {status}")
-    return answer
+    return answer | {key: shown(answer.get(key))
+                     for key in ("ReceiverComputerName", "ReceiverModelName")}
 
 
 async def send(http: aiohttp.ClientSession, host: str, port: int, *, our_name: str,
@@ -128,7 +166,8 @@ async def _send(http, host, port, our_name, sender_id, model, paths, urls, on_ev
     transfer_id = str(uuid.uuid4()).upper()
     ask = build_ask(our_name, sender_id, model, paths, urls, transfer_id)
     on_event("waiting", {"to": target})
-    status, _ = await _post(http, host, port, "/Ask", ask, ASK_TIMEOUT)
+    status, _ = await _post(http, host, port, "/Ask", ask,
+                            aiohttp.ClientTimeout(total=ASK_TIMEOUT))
     if status != 200:
         on_event("rejected", {"to": target, "status": status})
         raise TransferError(f"rejected by receiver (HTTP {status})")
@@ -139,9 +178,11 @@ async def _send(http, host, port, our_name, sender_id, model, paths, urls, on_ev
     entries = archive.bom_entries(paths)
     total = sum(p.stat().st_size for p, _ in entries if p.is_file())
 
+    begun, sent = time.monotonic(), 0
+
     async def body():
+        nonlocal sent
         chunks = archive.cpio_gzip(entries)
-        sent = 0
         while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
             sent += len(chunk)
             on_event("progress", {"file": "AirDrop", "done": min(sent, total), "size": total})
@@ -149,11 +190,15 @@ async def _send(http, host, port, our_name, sender_id, model, paths, urls, on_ev
 
     async with http.post(url_for(host, port, "/Upload"), data=body(),
                          headers={"Content-Type": "application/x-cpio",
-                                  "User-Agent": "AirDrop/1.0", "TotalBytes": str(total),
+                                  "TotalBytes": str(total),
                                   "TransferID": transfer_id},
+                         server_hostname=SERVER_NAME,
                          timeout=aiohttp.ClientTimeout(total=None, sock_read=120)) as r:
         if r.status != 200:
             raise TransferError(f"upload refused: HTTP {r.status}")
+    took = time.monotonic() - begun
+    log.info("AirDrop: sent %.1f MB in %.1f s (%.1f MB/s)", sent / 1e6, took,
+             sent / 1e6 / max(took, 0.001))
     for p in paths:
         on_event("file_sent", {"file": p.name})
     on_event("done", {"to": target, "files": len(paths)})

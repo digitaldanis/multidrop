@@ -19,9 +19,14 @@ Windows: a Wintun adapter that an AWDL radio program creates while it runs
 from __future__ import annotations
 
 import ipaddress
+import logging
+import socket
+import struct
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -95,4 +100,66 @@ def mac(name: str) -> str:
     return found.mac if found else ""
 
 
-__all__ = ["Interface", "find", "mac", "mac_from_link_local", "pick"]
+# linux/rtnetlink.h, linux/neighbour.h
+RTM_NEWNEIGH, RTM_GETNEIGH = 28, 30
+NLMSG_ERROR, NLMSG_DONE = 2, 3
+NLM_F_REQUEST, NLM_F_DUMP = 0x1, 0x300
+NDA_DST, NDA_LLADDR = 1, 2
+NUD_INCOMPLETE, NUD_FAILED, NUD_NOARP = 0x01, 0x20, 0x40
+NLMSG = struct.Struct("=IHHII")         # length, type, flags, sequence, port
+NDMSG = struct.Struct("=BxxxiHBB")      # family, interface, state, flags, type
+
+
+def neighbours(data: bytes, index: int) -> tuple[list[str], bool]:
+    """Link-local addresses on interface `index` in one netlink answer, and
+    whether the list ends with it."""
+    found = []
+    while len(data) >= NLMSG.size:
+        length, kind, *_ = NLMSG.unpack_from(data)
+        if kind in (NLMSG_DONE, NLMSG_ERROR) or length < NLMSG.size:
+            return found, True
+        message, data = data[NLMSG.size:length], data[(length + 3) & ~3:]
+        if kind != RTM_NEWNEIGH or len(message) < NDMSG.size:
+            continue
+        family, where, state, *_ = NDMSG.unpack_from(message)
+        if family != socket.AF_INET6 or where != index \
+                or state & (NUD_INCOMPLETE | NUD_FAILED | NUD_NOARP):
+            continue
+        attributes, rest = {}, message[NDMSG.size:]
+        while len(rest) >= 4:
+            size, name = struct.unpack_from("=HH", rest)
+            if size < 4:
+                break
+            attributes[name], rest = rest[4:size], rest[(size + 3) & ~3:]
+        if len(attributes.get(NDA_DST, b"")) == 16 and attributes.get(NDA_LLADDR):
+            address = ipaddress.IPv6Address(attributes[NDA_DST])
+            if address.is_link_local:
+                found.append(str(address))
+    return found, False
+
+
+def peers(name: str) -> list[str]:
+    """Who the radio hears right now, as fe80::… without scope. AWDL has no
+    neighbour discovery, so OWL and Owly write every valid peer into the
+    system's neighbour table and take it out when it is gone; anyone may read
+    that. Linux only: elsewhere, and if anything goes wrong, nobody."""
+    if sys.platform != "linux":
+        return []
+    try:
+        index = socket.if_nametoindex(name)
+        with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as s:
+            s.settimeout(1)
+            s.send(NLMSG.pack(NLMSG.size + NDMSG.size, RTM_GETNEIGH,
+                              NLM_F_REQUEST | NLM_F_DUMP, 1, 0)
+                   + NDMSG.pack(socket.AF_INET6, 0, 0, 0, 0))
+            found, done = [], False
+            while not done:
+                some, done = neighbours(s.recv(1 << 16), index)
+                found += some
+            return found
+    except OSError as e:
+        log.debug("neighbours of %s: %s", name, e)
+        return []
+
+
+__all__ = ["Interface", "find", "mac", "mac_from_link_local", "peers", "pick"]

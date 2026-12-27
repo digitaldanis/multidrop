@@ -62,7 +62,9 @@ Copyright (c) 2026 AnEntrypoint
 [OpenDrop](https://github.com/seemoo-lab/opendrop) (GPL-3.0),
 [rquickshare](https://github.com/Martichou/rquickshare) (GPL-3.0),
 [LocalSend protocol](https://github.com/localsend/protocol),
-[UxPlay](https://github.com/FDH2/UxPlay) (GPL-3.0).
+[UxPlay](https://github.com/FDH2/UxPlay) (GPL-3.0),
+[Owly](https://github.com/t4t5/owly) (MIT): its AirDrop specification,
+`docs/SPEC.md`, for finding and waking iPhones.
 
 ## Separate programs (not included, run as their own processes)
 

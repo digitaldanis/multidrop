@@ -16,7 +16,7 @@ import secrets
 import shutil
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from multidrop.backends import create_backends
@@ -344,16 +344,30 @@ class Daemon:
             key = device_key(d)
             self.devices[key] = d
             self._seen[key] = now
+            # AirDrop finds one receiver by mDNS now and by its radio address
+            # then, under different ids. Whoever holds the other key (a file
+            # dialog is open) can still send with it.
+            for k, o in self.devices.items():
+                if k != key and d.protocol == o.protocol == "airdrop" \
+                        and (o.address, o.port) == (d.address, d.port):
+                    self.devices[k] = replace(d, id=o.id)
+                    self._seen[k] = now
         for key in [k for k, t in self._seen.items() if now - t > DEVICE_TTL]:
             self._seen.pop(key, None)
             self.devices.pop(key, None)
 
     def device_groups(self) -> list[dict]:
-        """Devices by name; per name the protocols in `prefer` order."""
+        """Devices by name; per name the protocols in `prefer` order, and the
+        last one heard first: an iPhone that changed its address is still listed
+        under the old one for a while."""
         rank = {p: i for i, p in enumerate(self.config.prefer)}
         groups: dict[str, list[Device]] = {}
-        for d in self.devices.values():
-            groups.setdefault(d.name.lower(), []).append(d)
+        shown = set()
+        for key, d in sorted(self.devices.items(), key=lambda kd: -self._seen.get(kd[0], 0)):
+            where = (d.address, d.port) if d.protocol == "airdrop" else key    # see _merge
+            if where not in shown:
+                shown.add(where)
+                groups.setdefault(d.name.lower(), []).append(d)
         out = []
         for ds in groups.values():
             ds.sort(key=lambda d: rank.get(d.protocol, len(rank)))

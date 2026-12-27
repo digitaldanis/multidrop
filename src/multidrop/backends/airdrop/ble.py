@@ -16,7 +16,12 @@ type 0x05, length 18. Two body shapes are known:
 The hashes are truncated SHA-256 of the sender's Apple ID, phone number and
 e-mail addresses. We have no Apple identity, so they are zero: that matches
 no contact, which a receiver set to "Everyone" accepts ("Contacts Only"
-cannot work). The tag bytes are zero too.
+cannot work). The tag is random; Apple devices change it with their address.
+
+Phones listen for a few milliseconds at a time, so what counts is how often we
+send: every 100 ms (INTERVAL_MS), as Owly does (docs/SPEC.md BLE-5). BlueZ takes
+that wish from 5.77 on; before, it is ignored without a word and Linux sends
+every 1.28 s, which a phone can miss for a while.
 
 Own implementation from these published facts (omdrop-awdl's
 ble-airdrop-adv.py is GPL-2.0-only and is not used). Linux: through BlueZ
@@ -34,6 +39,7 @@ import sys
 APPLE = 0x004C
 AIRDROP_TLV = 0x05
 SHAPES = ("os26", "published")
+INTERVAL_MS = 100
 
 
 def payload(shape: str = "os26", hashes: bytes = bytes(8), tag: bytes = bytes(3)) -> bytes:
@@ -61,7 +67,8 @@ else:
 
     def advertiser(shape: str = "os26", connectable: bool = False) -> BleAdvertiser:
         from .ble_bluez import advertisement
-        return advertisement(APPLE, payload(shape), connectable)
+        return advertisement(APPLE, payload(shape, tag=secrets.token_bytes(3)), connectable,
+                             INTERVAL_MS)
 
 
 __all__ = ["advertiser", "payload", "BleError", "SHAPES"]

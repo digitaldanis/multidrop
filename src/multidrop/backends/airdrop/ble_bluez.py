@@ -11,8 +11,9 @@ OBJECT_PATH = "/org/multidrop/airdrop/advertisement0"
 
 
 class _AirDropAdvertisement(Advertisement):
-    def __init__(self, company: int, value: bytes, connectable: bool):
+    def __init__(self, company: int, value: bytes, connectable: bool, interval: int):
         super().__init__(connectable)
+        self._interval = interval
         self._company = company
         self._value = value
 
@@ -20,6 +21,16 @@ class _AirDropAdvertisement(Advertisement):
     def ManufacturerData(self) -> "a{qv}":  # noqa: N802,F821
         return {self._company: Variant("ay", self._value)}
 
+    # Milliseconds. BlueZ before 5.77 ignores both, unless it runs with --experimental.
+    @dbus_property(access=PropertyAccess.READ)
+    def MinInterval(self) -> "u":  # noqa: N802,F821
+        return self._interval
 
-def advertisement(company: int, value: bytes, connectable: bool = False) -> BleAdvertiser:
-    return BleAdvertiser(_AirDropAdvertisement(company, value, connectable), OBJECT_PATH)
+    @dbus_property(access=PropertyAccess.READ)
+    def MaxInterval(self) -> "u":  # noqa: N802,F821
+        return self._interval
+
+
+def advertisement(company: int, value: bytes, connectable: bool, interval: int) -> BleAdvertiser:
+    return BleAdvertiser(_AirDropAdvertisement(company, value, connectable, interval),
+                         OBJECT_PATH)
