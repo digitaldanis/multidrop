@@ -70,9 +70,10 @@ def test_broken_ones_only_raise():
         for _ in range(chance.randint(1, 4)):
             raw[chance.randrange(8, len(raw))] = chance.randrange(256)
         try:
-            assert isinstance(plist.loads(raw), dict)
+            data = plist.loads(raw)
         except Exception:       # which kind does not matter, both sides catch all
-            pass
+            continue
+        assert isinstance(data, dict)
     with pytest.raises(ValueError, match="not a dictionary"):
         plist.loads(plistlib.dumps(["a"], fmt=BINARY))
 

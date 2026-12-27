@@ -119,6 +119,9 @@ class AirDropBackend(Backend):
                 return adv
             except (ble.BleError, OSError) as e:
                 error = e
+            except BaseException:       # cancelled: Bluetooth may have it already
+                await adv.stop()
+                raise
         log.warning("AirDrop wake-up: %s", error)
         return None
 
@@ -194,16 +197,19 @@ class AirDropBackend(Backend):
         async with self._wake():
             announced, heard = await asyncio.gather(
                 self._browse(timeout, addresses), self._knock(timeout), return_exceptions=True)
-        if isinstance(heard, BaseException):
-            raise heard
-        if isinstance(announced, BaseException):
-            if not heard:
-                raise announced
-            log.warning("AirDrop: mDNS search failed: %s", announced)
-            announced = []
-        known = {d.address for d in announced}
-        return sorted(announced + [d for d in heard if d.address not in known],
-                      key=lambda d: d.name.lower())
+        # One way failing must not hide what the other one found.
+        both = (announced, heard)
+        failed = [r for r in both if isinstance(r, BaseException)]
+        announced, heard = ([] if isinstance(r, BaseException) else r for r in both)
+        if failed and not announced and not heard:
+            raise failed[0]
+        for e in failed:
+            log.warning("AirDrop: part of the search failed: %s", e)
+        known = {(d.address, d.port) for d in announced}
+        # Of two addresses of one device, the one the radio heard last comes first.
+        rank = {(d.address, d.port): i for i, d in enumerate(heard)}
+        return sorted(announced + [d for d in heard if (d.address, d.port) not in known],
+                      key=lambda d: (d.name.lower(), rank.get((d.address, d.port), len(rank))))
 
     async def _browse(self, timeout: float, addresses: list[str]) -> list[Device]:
         """Devices that announce themselves over mDNS."""

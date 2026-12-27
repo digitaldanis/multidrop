@@ -295,13 +295,24 @@ async def test_found_both_ways_is_listed_once(ways):
     assert await ways([announced], [heard]) == [announced]
     ipad = device("iPad", OTHER)
     assert await ways([announced], [heard, ipad]) == [ipad, announced]
+    elsewhere = device("iPhone", PHONE, port=8771)      # another program on that machine
+    assert await ways([elsewhere], [heard]) == [heard, elsewhere]
+
+
+async def test_the_new_address_comes_first_even_if_the_old_one_announces_itself(ways):
+    old, new = device("iPhone", PHONE), device("iPhone", OTHER, service_id="new")
+    heard = [new, device("iPhone", PHONE, service_id="aabb")]
+    assert await ways([old], heard) == [new, old]
 
 
 async def test_one_way_failing_does_not_hide_the_other(ways):
     phone = device("iPhone", PHONE)
     assert await ways(OSError("no multicast"), [phone]) == [phone]
+    assert await ways([phone], OSError("no radio")) == [phone]
     with pytest.raises(OSError, match="no multicast"):
         await ways(OSError("no multicast"), [])
+    with pytest.raises(OSError, match="no radio"):
+        await ways([], OSError("no radio"))
 
 
 def targets(daemon):

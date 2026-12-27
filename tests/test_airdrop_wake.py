@@ -103,6 +103,16 @@ async def test_no_bluetooth_is_only_a_warning(bluez, pc, caplog):
     assert "AirDrop wake-up: BLE advertising unavailable" in caplog.text
 
 
+async def test_a_start_that_is_cancelled_leaves_nothing(bluez, pc):
+    task = asyncio.ensure_future(pc._advertise())
+    while not bluez.seen:               # BlueZ is reading it, its answer is not here yet
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0.1)
+    assert task.cancelled() and not bluez.active
+
+
 async def test_connectable_can_be_turned_off(bluez, pc):
     pc.ad.ble_connectable = False
     await (await pc._advertise()).stop()
