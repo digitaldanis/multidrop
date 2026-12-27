@@ -1,5 +1,6 @@
 """The Bluetooth wake-up, against a fake BlueZ on a private D-Bus."""
 
+import asyncio
 import sys
 
 import pytest
@@ -106,6 +107,32 @@ async def test_connectable_can_be_turned_off(bluez, pc):
     pc.ad.ble_connectable = False
     await (await pc._advertise()).stop()
     assert [s["Type"].value for s in bluez.seen] == ["broadcast"]
+
+
+async def test_a_search_and_a_send_at_once_share_one(pc, monkeypatch):
+    """The second start used to overwrite the first one, which then ran forever."""
+    started, running = [], []
+
+    class Slow:
+        async def start(self):
+            started.append(self)
+            await asyncio.sleep(0.02 * len(started))
+            if len(started) > 1:
+                raise ble.BleError("only one at a time")
+            running.append(self)
+
+        async def stop(self):
+            running.remove(self)
+
+    monkeypatch.setattr(ble, "advertiser", lambda *a: Slow())
+    pc.ad.ble_linger = 0
+
+    async def use():
+        async with pc._wake():
+            await asyncio.sleep(0.1)
+            assert len(running) == 1
+    await asyncio.gather(use(), use())
+    assert len(started) == 1 and not running
 
 
 def test_every_search_has_its_own_tag():

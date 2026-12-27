@@ -109,7 +109,7 @@ async def test_sleeping_phone_is_asked_until_it_answers(pc, radio):
     radio.answers[PHONE] = [refused, asyncio.TimeoutError(), refused, {
         "ReceiverComputerName": "iPhone", "ReceiverModelName": "iPhone17,1"}]
     found = await pc._knock(0.5)
-    assert found == [Device("airdrop", "aabbccddeeff", "iPhone", f"{PHONE}%awdl0", 8770,
+    assert found == [Device("airdrop", f"{PHONE}%awdl0", "iPhone", f"{PHONE}%awdl0", 8770,
                             model="iPhone17,1", device_type="apple")]
     assert radio.asked.count((f"{PHONE}%awdl0", 8770)) == 4           # and then left alone
     assert radio.asked.count((f"{OTHER}%awdl0", 8770)) == 1           # no name: Contacts Only
@@ -188,6 +188,17 @@ async def test_phone_that_changes_its_address_during_the_search(pc, radio, monke
         ("iPhone", f"{OTHER}%awdl0"), ("iPad", "fe80::9%awdl0")]
 
 
+async def test_the_address_that_turned_up_last_comes_first(pc, radio, monkeypatch):
+    radio.answers[OTHER] = [{"ReceiverComputerName": "iPhone"}]
+    scans = []
+
+    def peers(name):        # the old address stays in the radio's list for a while
+        scans.append(name)
+        return [PHONE] if len(scans) < 4 else [PHONE, OTHER]
+    monkeypatch.setattr(netif, "peers", peers)
+    assert [d.address for d in await pc._knock(0.5)] == [f"{OTHER}%awdl0", f"{PHONE}%awdl0"]
+
+
 async def test_silent_peers_do_not_use_up_the_connections(pc, radio, monkeypatch):
     seen = set()
 
@@ -205,13 +216,14 @@ async def test_silent_peers_do_not_use_up_the_connections(pc, radio, monkeypatch
 @pytest.fixture
 async def stranger(pc):
     """Answers /Discover with whatever the test puts into `body`."""
-    reply = SimpleNamespace(body=b"", headers={})
+    reply = SimpleNamespace(body=b"", headers={}, status=200, paths=[])
 
     async def answer(request):
         reply.asked = dict(request.headers)
-        return web.Response(body=reply.body, headers=reply.headers)
+        reply.paths.append(request.path)
+        return web.Response(body=reply.body, headers=reply.headers, status=reply.status)
     app = web.Application()
-    app.router.add_post("/Discover", answer)
+    app.router.add_post("/{path:.*}", answer)
     runner = web.AppRunner(app)
     await runner.setup()
     port = free_port()
@@ -230,6 +242,13 @@ async def test_a_small_answer_cannot_become_a_huge_one(stranger):
     stranger.body, stranger.headers = bytes(client.MAX_ANSWER + 1), {}
     with pytest.raises(TransferError, match="too long"):
         await stranger.discover()
+
+
+async def test_nobody_sends_us_somewhere_else(stranger):
+    stranger.status, stranger.headers = 307, {"Location": "/router/reboot"}
+    with pytest.raises(TransferError, match="HTTP 307"):
+        await stranger.discover()
+    assert stranger.paths == ["/Discover"]
 
 
 async def test_only_text_is_a_name(stranger):
@@ -304,6 +323,21 @@ def test_one_receiver_under_two_ids_is_listed_once(make_config):
     assert targets(d) == [("Renamed", [("3fa9", PHONE)])]
     d._merge([], now=151.0 + DEVICE_TTL + 1)
     assert not d.devices
+
+
+def test_an_expired_key_does_not_come_back_for_somebody_else(make_config):
+    d = Daemon(make_config("pc"), backends=[])
+    d._merge([device("Mac", PHONE, service_id="gone")], now=1.0)
+    d._merge([device("Stranger", PHONE, service_id="new")], now=1.0 + DEVICE_TTL + 1)
+    assert list(d.devices) == ["airdrop:new"]
+
+
+def test_both_addresses_in_one_search(make_config):
+    d = Daemon(make_config("pc"), backends=[])
+    old, new = device("iPhone", PHONE, service_id="old"), device("iPhone", OTHER, service_id="new")
+    d._merge([old], now=1.0)
+    d._merge([new, old], now=2.0)
+    assert targets(d) == [("iPhone", [("new", OTHER), ("old", PHONE)])]
 
 
 def test_the_address_heard_last_comes_first(make_config):

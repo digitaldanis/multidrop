@@ -31,7 +31,7 @@ import yarl
 
 from multidrop.core import EventHandler, TransferError
 
-from . import archive
+from . import archive, plist
 
 log = logging.getLogger(__name__)
 
@@ -124,17 +124,18 @@ async def _post(http: aiohttp.ClientSession, host: str, port: int, path: str, bo
     data = plistlib.dumps(body, fmt=plistlib.FMT_BINARY)
     async with http.post(url_for(host, port, path), data=data,
                          headers={"Content-Type": "application/octet-stream"},
-                         server_hostname=SERVER_NAME, timeout=timeout) as r:
+                         server_hostname=SERVER_NAME, allow_redirects=False,
+                         timeout=timeout) as r:
         raw = bytearray()
         async for chunk in r.content.iter_chunked(1 << 16):
             raw += chunk
             if len(raw) > MAX_ANSWER:
                 raise TransferError(f"{path}: the answer is too long")
     try:
-        answer = plistlib.loads(bytes(raw)) if raw else {}
+        answer = plist.loads(raw) if raw else {}
     except Exception:
         answer = {}
-    return r.status, answer if isinstance(answer, dict) else {}
+    return r.status, answer
 
 
 async def discover(http: aiohttp.ClientSession, host: str, port: int,
@@ -192,7 +193,7 @@ async def _send(http, host, port, our_name, sender_id, model, paths, urls, on_ev
                          headers={"Content-Type": "application/x-cpio",
                                   "TotalBytes": str(total),
                                   "TransferID": transfer_id},
-                         server_hostname=SERVER_NAME,
+                         server_hostname=SERVER_NAME, allow_redirects=False,
                          timeout=aiohttp.ClientTimeout(total=None, sock_read=120)) as r:
         if r.status != 200:
             raise TransferError(f"upload refused: HTTP {r.status}")

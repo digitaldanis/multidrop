@@ -29,7 +29,7 @@ from aiohttp import web
 from multidrop.core import (EventHandler, IncomingFileWriter, IncomingOffer, OfferFile,
                             OfferHandler, TransferError, _noop_event)
 
-from . import archive
+from . import archive, plist
 from .http import AirDropRunner
 
 log = logging.getLogger(__name__)
@@ -62,12 +62,9 @@ async def _read_plist(request: web.Request) -> dict:
     if not body:
         return {}
     try:
-        data = plistlib.loads(body)
+        return plist.loads(body)
     except Exception:
         raise web.HTTPBadRequest(text="bad plist") from None
-    if not isinstance(data, dict):
-        raise web.HTTPBadRequest(text="plist is not a dictionary")
-    return data
 
 
 # FileType of a text "file" (iOS sends shared text as one .txt).
@@ -128,15 +125,15 @@ class AirDropServer:
     async def _ask(self, request: web.Request) -> web.Response:
         ask = await _read_plist(request)
         address = request.remote or "?"
-        sender = str(ask.get("SenderComputerName") or "Apple device")[:100]
+        sender = (plist.text(ask.get("SenderComputerName")) or "Apple device")[:100]
         files = ask.get("Files") if isinstance(ask.get("Files"), list) else []
         items = ask.get("Items") if isinstance(ask.get("Items"), list) else []
         links = [i for i in items if isinstance(i, str) and i.startswith(("http://", "https://"))]
         if len(files) > archive.MAX_MEMBERS:
             return web.Response(status=413)
-        offer_files = [OfferFile(id=str(i), name=str(f.get("FileName") or "unnamed"),
+        offer_files = [OfferFile(id=str(i), name=plist.text(f.get("FileName")) or "unnamed",
                                  size=_size(f.get("FileSize")),
-                                 mime=str(f.get("FileType") or "") or None,
+                                 mime=plist.text(f.get("FileType")) or None,
                                  size_known=_size(f.get("FileSize"), None) is not None)
                        for i, f in enumerate(files) if isinstance(f, dict)]
         if not offer_files:

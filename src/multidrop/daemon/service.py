@@ -340,8 +340,12 @@ class Daemon:
         after the BLE wake-up and stops again), so a device stays listed until
         it has been missing for DEVICE_TTL instead of vanishing after one miss."""
         now = time.monotonic() if now is None else now
+        for key in [k for k, t in self._seen.items() if now - t > DEVICE_TTL]:
+            self._seen.pop(key, None)
+            self.devices.pop(key, None)
         for d in found:
             key = device_key(d)
+            self.devices.pop(key, None)         # to the end: the order of `found` counts
             self.devices[key] = d
             self._seen[key] = now
             # AirDrop finds one receiver by mDNS now and by its radio address
@@ -352,9 +356,6 @@ class Daemon:
                         and (o.address, o.port) == (d.address, d.port):
                     self.devices[k] = replace(d, id=o.id)
                     self._seen[k] = now
-        for key in [k for k, t in self._seen.items() if now - t > DEVICE_TTL]:
-            self._seen.pop(key, None)
-            self.devices.pop(key, None)
 
     def device_groups(self) -> list[dict]:
         """Devices by name; per name the protocols in `prefer` order, and the

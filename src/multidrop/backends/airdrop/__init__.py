@@ -74,6 +74,7 @@ class AirDropBackend(Backend):
         self._stopped = False
         self._ble = None
         self._ble_users = 0
+        self._ble_starting = asyncio.Lock()
         self._ble_stop: asyncio.Task | None = None   # pending linger stop
 
     @contextlib.asynccontextmanager
@@ -92,8 +93,9 @@ class AirDropBackend(Backend):
             self._ble_stop.cancel()
             self._ble_stop = None
         try:
-            if self._ble is None:
-                self._ble = await self._advertise()
+            async with self._ble_starting:      # a search and a send at once: one is enough
+                if self._ble is None:
+                    self._ble = await self._advertise()
             yield
         finally:
             self._ble_users -= 1
@@ -249,9 +251,9 @@ class AirDropBackend(Backend):
                     task.cancel()
                 results = await asyncio.gather(*tries.values(), return_exceptions=True)
         found = {peer: r for peer, r in zip(tries, results, strict=True) if isinstance(r, Device)}
-        here = [d for peer, d in found.items() if peer in peers]
-        # Phones change their address. One that is still here under another one
-        # does not answer at the old address any more.
+        # Phones change their address. The one that turned up last comes first,
+        # and an old one that is gone by now does not count.
+        here = [found[peer] for peer in reversed(found) if peer in peers]
         names = {d.name for d in here}
         return here + [d for peer, d in found.items() if peer not in peers and d.name not in names]
 
@@ -273,8 +275,9 @@ class AirDropBackend(Backend):
         if not name:                    # "Contacts Only"
             log.debug("AirDrop: peer %s does not show itself to us", address)
             return None
-        return Device("airdrop", netif.mac_from_link_local(address) or address,
-                      name, address, APPLE_PORT,
+        # The address as the id, not the MAC in it: ids that come over mDNS look
+        # like a MAC, and everybody picks theirs freely.
+        return Device("airdrop", address, name, address, APPLE_PORT,
                       model=answer.get("ReceiverModelName"), device_type="apple")
 
     async def resolve(self, address: str, port: int | None = None) -> Device:
