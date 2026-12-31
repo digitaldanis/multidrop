@@ -15,8 +15,9 @@ computer, and gives the Wi-Fi card back when the time is up.
 What does your computer have? `multidrop airdrop check` (read-only).
 
 **Tested:** Linux → Mac with omdrop-owl on a MediaTek MT7925, and Linux →
-iPhone with Owly on a Realtek RTL8922AE ([#39](../../../issues/39)). The rest
-(nekodrop, the switch) is tested in CI without a radio: two MultiDrops
+iPhone with Owly on a Realtek RTL8922AE ([#39](../../../issues/39)): the
+iPhone is found and small files arrive, a 5 MB video was still slow or got
+stuck. The rest (nekodrop, the switch) is tested in CI without a radio: two MultiDrops
 find each other and send a file over a real network interface, on Linux and on
 Windows. Not yet tried: a Windows PC with nekodrop and an iPhone. If you do,
 please [tell us](../../../issues/new/choose) how it went.
@@ -34,6 +35,13 @@ it does not. If the card shares its channel with your Wi-Fi and that is on
 another channel than 6, 44 or 149, MultiDrop moves to the same network on one
 of them for the session and back afterwards (`switch_channel = false` under
 `[airdrop]` in the config turns that off).
+
+**Large files are slow?** Look at the channel first. In the test above a 5 MB
+video did not get through on channel 6 with the Wi-Fi staying on, and did on
+channel 44: Apple devices are on channel 6 only for a small part of the time.
+The percentage is what the iPhone has really received, and `multidropd -v`
+says after each transfer how many packets had to be sent again. Many of them
+mean a bad radio link.
 
 `owly doctor` says more about your card. An installed
 [omdrop-owl](https://github.com/t4t5/omdrop-owl), which earlier versions of

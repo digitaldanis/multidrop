@@ -41,9 +41,10 @@ DECLINED = 401                # /Ask answer when the user declines (see above)
 # /Upload: iPhones may never send the body's last (zero-length) chunk after a
 # video or Live Photo. After END_WAIT seconds without data the body received
 # so far is checked; a whole archive is taken. Without any data for
-# READ_IDLE seconds the upload fails. Both as in winawdl's transfer.py.
+# READ_IDLE seconds the upload fails; on a bad radio link a sender may well be
+# silent for half a minute. The check is as in winawdl's transfer.py.
 END_WAIT = 2.0
-READ_IDLE = 30.0
+READ_IDLE = 60.0
 # No codecs advertised: senders convert to JPEG/H.264 instead of HEIC/HEVC.
 MEDIA_CAPABILITIES = json.dumps({"Version": 1}).encode()
 
