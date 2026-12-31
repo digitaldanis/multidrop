@@ -31,11 +31,14 @@ import yarl
 
 from multidrop.core import EventHandler, TransferError
 
-from . import archive, plist
+from . import archive, link, plist
 
 log = logging.getLogger(__name__)
 
 ASK_TIMEOUT = 300          # the receiver's user has this long to accept
+# An upload fails when nothing arrives for this long, or no answer comes after it.
+STALLED = 120.0
+LOOK = 0.5                 # seconds between looks at what has arrived
 # Sent in the TLS handshake. Without it the peer's address goes out as the name,
 # "fe80::…%awdl0": Apple does not mind, Owly's receiver hangs up.
 SERVER_NAME = "airdrop.local"
@@ -102,11 +105,22 @@ def url_for(host: str, port: int, path: str) -> yarl.URL:
     return yarl.URL.build(scheme="https", host=host, port=port, path=path)
 
 
+class Connector(aiohttp.TCPConnector):
+    """Connections made for the radio link, see link.py."""
+    transport: asyncio.BaseTransport | None = None      # of the last connection handed out
+
+    async def connect(self, *args, **kwargs):
+        connection = await super().connect(*args, **kwargs)
+        self.transport = connection.transport
+        link.keep_trying(self.transport)
+        return connection
+
+
 def session(context: ssl.SSLContext, **connector) -> aiohttp.ClientSession:
     """For requests to AirDrop receivers. They do not compress their answers, so
     nothing is unpacked: a small answer could become a huge one."""
     return aiohttp.ClientSession(
-        connector=aiohttp.TCPConnector(ssl=context, **connector), auto_decompress=False,
+        connector=Connector(ssl=context, **connector), auto_decompress=False,
         headers={"Accept-Encoding": "identity", "User-Agent": "AirDrop/1.0"})
 
 
@@ -179,27 +193,73 @@ async def _send(http, host, port, our_name, sender_id, model, paths, urls, on_ev
     entries = archive.bom_entries(paths)
     total = sum(p.stat().st_size for p, _ in entries if p.is_file())
 
-    begun, sent = time.monotonic(), 0
+    await _upload(http, url_for(host, port, "/Upload"), entries, total, transfer_id,
+                  on_event, target)
+    for p in paths:
+        on_event("file_sent", {"file": p.name})
+    on_event("done", {"to": target, "files": len(paths)})
+
+
+async def _upload(http, url, entries, total, transfer_id, on_event, target) -> None:
+    """The archive, watched: what counts as progress is what the receiver has
+    confirmed. The system takes megabytes into its buffers long before they go
+    out, and over a bad link they may never arrive. Only Linux tells us; on
+    Windows what we handed over has to do, and only the answer has a time limit."""
+    sent = 0
+    timeout = aiohttp.ClientTimeout(total=None, sock_read=None if link.LINUX else STALLED)
 
     async def body():
         nonlocal sent
         chunks = archive.cpio_gzip(entries)
         while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
             sent += len(chunk)
-            on_event("progress", {"file": "AirDrop", "done": min(sent, total), "size": total})
             yield chunk
 
-    async with http.post(url_for(host, port, "/Upload"), data=body(),
-                         headers={"Content-Type": "application/x-cpio",
-                                  "TotalBytes": str(total),
-                                  "TransferID": transfer_id},
-                         server_hostname=SERVER_NAME, allow_redirects=False,
-                         timeout=aiohttp.ClientTimeout(total=None, sock_read=120)) as r:
-        if r.status != 200:
-            raise TransferError(f"upload refused: HTTP {r.status}")
-    took = time.monotonic() - begun
-    log.info("AirDrop: sent %.1f MB in %.1f s (%.1f MB/s)", sent / 1e6, took,
-             sent / 1e6 / max(took, 0.001))
-    for p in paths:
-        on_event("file_sent", {"file": p.name})
-    on_event("done", {"to": target, "files": len(paths)})
+    async def post() -> int:
+        async with http.post(url, data=body(),
+                             headers={"Content-Type": "application/x-cpio",
+                                      "TotalBytes": str(total), "TransferID": transfer_id},
+                             server_hostname=SERVER_NAME, allow_redirects=False,
+                             timeout=timeout) as r:
+            return r.status
+
+    def state() -> tuple[int, int]:
+        """Bytes that have arrived and packets sent again, for this upload."""
+        if not link.LINUX:
+            return sent, 0
+        transport = http.connector.transport
+        now = link.confirmed(transport)
+        if now is None:             # closed
+            return arrived, again
+        if transport is not asked:  # a new connection, the Ask did not go over it
+            return now
+        return now[0] - before[0], now[1] - before[1]
+
+    asked = http.connector.transport
+    before = link.confirmed(asked) or (0, 0)
+    begun = moved = time.monotonic()
+    arrived = again = 0
+    upload = asyncio.ensure_future(post())
+    try:
+        while not upload.done():
+            await asyncio.wait({upload}, timeout=LOOK)
+            now, resent = state()
+            if now > arrived:
+                arrived, again, moved = now, resent, time.monotonic()
+                on_event("progress", {"file": "AirDrop", "done": min(arrived, total),
+                                      "size": total})
+            elif (link.LINUX and not upload.done()
+                  and time.monotonic() - moved > STALLED):
+                raise TransferError(f"the connection to {target} broke off: nothing has "
+                                    f"arrived for {STALLED:.0f} s")
+        status = upload.result()
+    finally:
+        upload.cancel()
+        await asyncio.wait({upload}, timeout=1)
+        took = time.monotonic() - begun
+        log.info("AirDrop: %.1f of %.1f MB in %.1f s (%.2f MB/s)%s", arrived / 1e6,
+                 total / 1e6, took, arrived / 1e6 / max(took, 0.001),
+                 f", {again} packets sent again" if link.LINUX else "")
+    if status != 200:
+        raise TransferError(f"upload refused: HTTP {status}")
+    on_event("progress", {"file": "AirDrop", "done": total, "size": total})

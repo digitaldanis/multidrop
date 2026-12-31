@@ -2,6 +2,23 @@
 
 Share files, your screen and audio with devices nearby – Linux and Windows.
 
+### New in 0.3.3
+
+- **AirDrop on Linux: large files over a bad radio link** – after a gap in the
+  radio the PC waited longer and longer before it sent again, up to two
+  minutes, and the transfer looked frozen. It now tries again every second.
+  That takes Linux 6.15 or newer (`uname -r`); on older ones it helps only a
+  little. It is for links that lose packets and does not make a slow one
+  faster. I could measure it only on a simulated link so far, not with an
+  iPhone.
+- **AirDrop on Linux: the percentage is real** – it counts what the phone has
+  received, not what is waiting to be sent. Text and other files that shrink
+  when packed still jump to 100 % at the end. A connection that is gone ends
+  with an error after two minutes instead of hanging for a quarter of an hour.
+- Receiving waits 60 s instead of 30 s for a sender that has gone quiet.
+- Finding iPhones with 0.3.2 is confirmed with a real iPhone. Thanks
+  @alexm8002 for testing and measuring all this (#39).
+
 ### New in 0.3.2
 
 - **AirDrop on Linux: a new way to find iPhones** – MultiDrop only listened for
