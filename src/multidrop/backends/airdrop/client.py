@@ -39,7 +39,6 @@ ASK_TIMEOUT = 300          # the receiver's user has this long to accept
 # An upload fails when nothing arrives for this long, or no answer comes after it.
 STALLED = 120.0
 LOOK = 0.5                 # seconds between looks at what has arrived
-PIECE = 1 << 16            # handed over at a time; without TCP_INFO that is all we see
 # Sent in the TLS handshake. Without it the peer's address goes out as the name,
 # "fe80::…%awdl0": Apple does not mind, Owly's receiver hangs up.
 SERVER_NAME = "airdrop.local"
@@ -204,30 +203,30 @@ async def _send(http, host, port, our_name, sender_id, model, paths, urls, on_ev
 async def _upload(http, url, entries, total, transfer_id, on_event, target) -> None:
     """The archive, watched: what counts as progress is what the receiver has
     confirmed. The system takes megabytes into its buffers long before they go
-    out, and over a bad link they may never arrive."""
+    out, and over a bad link they may never arrive. Only Linux tells us; on
+    Windows what we handed over has to do, and only the answer has a time limit."""
     sent = 0
+    timeout = aiohttp.ClientTimeout(total=None, sock_read=None if link.LINUX else STALLED)
 
     async def body():
         nonlocal sent
         chunks = archive.cpio_gzip(entries)
         while (chunk := await asyncio.to_thread(next, chunks, None)) is not None:
-            for at in range(0, len(chunk), PIECE):
-                piece = chunk[at:at + PIECE]
-                sent += len(piece)
-                yield piece
+            sent += len(chunk)
+            yield chunk
 
     async def post() -> int:
         async with http.post(url, data=body(),
                              headers={"Content-Type": "application/x-cpio",
                                       "TotalBytes": str(total), "TransferID": transfer_id},
                              server_hostname=SERVER_NAME, allow_redirects=False,
-                             timeout=aiohttp.ClientTimeout(total=None)) as r:
+                             timeout=timeout) as r:
             return r.status
 
     def state() -> tuple[int, int]:
         """Bytes that have arrived and packets sent again, for this upload."""
         if not link.LINUX:
-            return sent, 0          # the best we know
+            return sent, 0
         transport = http.connector.transport
         now = link.confirmed(transport)
         if now is None:             # closed
@@ -249,7 +248,8 @@ async def _upload(http, url, entries, total, transfer_id, on_event, target) -> N
                 arrived, again, moved = now, resent, time.monotonic()
                 on_event("progress", {"file": "AirDrop", "done": min(arrived, total),
                                       "size": total})
-            elif not upload.done() and time.monotonic() - moved > STALLED:
+            elif (link.LINUX and not upload.done()
+                  and time.monotonic() - moved > STALLED):
                 raise TransferError(f"the connection to {target} broke off: nothing has "
                                     f"arrived for {STALLED:.0f} s")
         status = upload.result()
@@ -257,8 +257,9 @@ async def _upload(http, url, entries, total, transfer_id, on_event, target) -> N
         upload.cancel()
         await asyncio.wait({upload}, timeout=1)
         took = time.monotonic() - begun
-        log.info("AirDrop: %.1f of %.1f MB in %.1f s (%.2f MB/s), %d packets sent again",
-                 arrived / 1e6, total / 1e6, took, arrived / 1e6 / max(took, 0.001), again)
+        log.info("AirDrop: %.1f of %.1f MB in %.1f s (%.2f MB/s)%s", arrived / 1e6,
+                 total / 1e6, took, arrived / 1e6 / max(took, 0.001),
+                 f", {again} packets sent again" if link.LINUX else "")
     if status != 200:
         raise TransferError(f"upload refused: HTTP {status}")
     on_event("progress", {"file": "AirDrop", "done": total, "size": total})

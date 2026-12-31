@@ -24,7 +24,8 @@ TCP_INFO = struct.Struct("=100xI16xQ")      # tcpi_total_retrans, tcpi_bytes_ack
 
 
 def keep_trying(transport: asyncio.BaseTransport | None) -> None:
-    """Try again every second instead of ever more rarely (Linux)."""
+    """Try again every second instead of ever more rarely (Linux 6.15). Older
+    kernels only do so while next to nothing is under way."""
     sock = transport.get_extra_info("socket") if LINUX and transport else None
     if sock is None or sock.family not in (socket.AF_INET, socket.AF_INET6):
         return

@@ -2,6 +2,7 @@
 connection ends with an error, a slow one is left alone."""
 
 import asyncio
+import os
 import socket
 import ssl
 import sys
@@ -64,8 +65,7 @@ async def receiver(tmp_path):
 
 async def send(port, tmp_path, events):
     f = tmp_path / "video.mov"
-    with open(f, "wb") as out, open("/dev/urandom", "rb") as noise:
-        out.write(noise.read(SIZE))         # does not get smaller
+    f.write_bytes(os.urandom(SIZE))         # does not get smaller
     context = ssl.create_default_context()
     context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
     async with client.session(context, limit=1) as http:
@@ -73,9 +73,16 @@ async def send(port, tmp_path, events):
                           paths=[f], urls=[], on_event=events, target="iPhone")
 
 
-async def drain(reader):
-    while not (await reader.read(1 << 16)).endswith(b"\r\n0\r\n\r\n"):
-        pass
+async def drain(reader, rate=0):
+    """Read the body to its end, at `rate` bytes a second if given."""
+    tail = b""
+    while not tail.endswith(b"\r\n0\r\n\r\n"):
+        chunk = await reader.read(1 << 16)
+        if not chunk:
+            raise EOFError("the sender hung up")
+        tail = (tail + chunk)[-7:]
+        if rate:
+            await asyncio.sleep(len(chunk) / rate)
 
 
 @linux
@@ -102,6 +109,7 @@ async def test_progress_is_what_has_arrived(receiver, tmp_path, monkeypatch):
     assert done == sorted(done) and done[-1] == SIZE and events.of("done")
 
 
+@linux
 async def test_receiver_that_stops_reading(receiver, tmp_path, monkeypatch):
     monkeypatch.setattr(client, "LOOK", 0.05)
     monkeypatch.setattr(client, "STALLED", 0.6)
@@ -117,22 +125,34 @@ async def test_receiver_that_stops_reading(receiver, tmp_path, monkeypatch):
     assert not events.of("file_sent") and not events.of("done")
 
 
+@linux
 async def test_slow_is_not_dead(receiver, tmp_path, monkeypatch):
     """It takes much longer than STALLED, but something keeps arriving."""
     monkeypatch.setattr(client, "LOOK", 0.05)
     monkeypatch.setattr(client, "STALLED", 0.6)
     events, loop = Events(), asyncio.get_running_loop()
 
-    async def read(reader):
-        got, end = 0, b""
-        while not end.endswith(b"\r\n0\r\n\r\n"):
-            end = await reader.read(1 << 16)
-            got += len(end)
-            await asyncio.sleep(len(end) / 5_000_000)
-
     begun = loop.time()
-    await asyncio.wait_for(send(await receiver(read), tmp_path, events), 30)
+    port = await receiver(lambda reader: drain(reader, 5_000_000))
+    await asyncio.wait_for(send(port, tmp_path, events), 30)
     assert loop.time() - begun > 3 * client.STALLED and events.of("done")
+
+
+async def test_pause_without_tcp_info(receiver, tmp_path, monkeypatch):
+    """Windows does not tell what arrives, so silence there proves nothing."""
+    monkeypatch.setattr(link, "LINUX", False)
+    monkeypatch.setattr(client, "LOOK", 0.05)
+    monkeypatch.setattr(client, "STALLED", 0.6)
+    events = Events()
+
+    async def read(reader):
+        await reader.read(1000)
+        await asyncio.sleep(3 * client.STALLED)
+        await drain(reader)
+
+    await asyncio.wait_for(send(await receiver(read), tmp_path, events), 30)
+    done = [d["done"] for d in events.of("progress")]
+    assert done == sorted(done) and done[-1] == SIZE and events.of("done")
 
 
 @linux
